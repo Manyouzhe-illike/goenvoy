@@ -109,6 +109,8 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       or
       writesRequestUrl(node, _)
       or
+      captureStep(node, _)
+      or
       // Why: calls with a body keep their own field reads; reading at a field-read base taint-shares sibling fields
       exists(DataFlow::ArgumentNode arg, DataFlow::CallNode call |
         call = arg.getCall() and
