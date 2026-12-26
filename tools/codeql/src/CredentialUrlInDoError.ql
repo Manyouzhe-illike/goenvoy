@@ -67,9 +67,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       exists(DataFlow::CallNode call | node = call.getASyntacticArgument() |
         call.getTarget().getPackage().getPath() = ["log", "log/slog"]
         or
-        // Why: a function value, such as a logger hook
+        // Why: a function value without results, such as a logger hook
         exists(Expr callee | callee = call.getCall().getCalleeExpr() |
-          [callee, callee.(SelectorExpr).getSelector()].(Ident).refersTo(any(Variable v))
+          [callee, callee.(SelectorExpr).getSelector()].(Ident).refersTo(any(Variable v)) and
+          callee.getType().getUnderlyingType().(SignatureType).getNumResult() = 0
         )
       )
     )
@@ -77,6 +78,8 @@ module CredentialConfig implements DataFlow::StateConfigSig {
 
   predicate isBarrier(DataFlow::Node node) {
     holdsNoText(node)
+    or
+    isUserPassword(node)
     or
     // Why: `captureStep` replaces the unordered flow through a captured variable
     node = DataFlow::ssaNode(any(SsaUncertainWrite u))
@@ -97,6 +100,27 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       unwrap.getTarget().hasQualifiedName("errors", "Unwrap") and
       sendsRequest(send, _) and
       DataFlow::localFlow(send.getResult(1), unwrap.getArgument(0))
+    )
+  }
+
+  predicate allowImplicitRead(DataFlow::Node node, DataFlow::ContentSet c) {
+    (
+      isSink(node, _)
+      or
+      writesRequestUrl(node, _)
+      or
+      // Why: calls with a body keep their own field reads; reading at a field-read base taint-shares sibling fields
+      exists(DataFlow::ArgumentNode arg, DataFlow::CallNode call |
+        call = arg.getCall() and
+        node = [arg, arg.getACorrespondingSyntacticArgument()]
+      |
+        not exists(call.getACalleeWithoutVirtualDispatch().getFuncDef()) or
+        call.getCalleeName() = "Error"
+      )
+    ) and
+    (
+      c.asOneContent() instanceof DataFlow::FieldContent or
+      c.asOneContent() instanceof DataFlow::PointerContent
     )
   }
 
@@ -128,14 +152,6 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     succState = TError() and
     (
       TaintTracking::localTaintStep(pred, succ)
-      or
-      // Why: the literal that holds the error is returned in its place
-      exists(StructLit literal |
-        pred.asExpr() = literal.getAnElement().stripParens() or
-        pred.asExpr() = literal.getAnElement().(KeyValueExpr).getValue()
-      |
-        succ.asExpr() = literal
-      )
       or
       exists(DataFlow::MethodCallNode call |
         call.getCalleeName() = "Error" and pred = call.getReceiver() and succ = call.getResult()

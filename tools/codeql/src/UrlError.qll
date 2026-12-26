@@ -41,18 +41,12 @@ private predicate writesText(DataFlow::Node text, Field f, DataFlow::Node base, 
 }
 
 /** Holds if `text` is written to a part of the URL `base` that the error of Do repeats. */
-private predicate writesUrl(DataFlow::Node text, DataFlow::Node base, DataFlow::Node after) {
-  exists(Field f, string name | f.hasQualifiedName("net/url", "URL", name) |
-    name = ["Fragment", "Host", "Opaque", "Path", "RawPath", "RawQuery"] and
-    writesText(text, f, base, after)
-    or
-    // Why: the error hides the password, but not the user name
-    exists(DataFlow::CallNode user, DataFlow::Node stored | DataFlow::localFlow(user, stored) |
-      name = "User" and
-      writesText(stored, f, base, after) and
-      user.getTarget().hasQualifiedName("net/url", ["User", "UserPassword"]) and
-      text = user.getArgument(0)
-    )
+private predicate writesUrl(DataFlow::Node text, DataFlow::Node base) {
+  exists(Field f |
+    f.hasQualifiedName("net/url", "URL",
+      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme", "User"]
+    ) and
+    writesText(text, f, base, _)
   )
 }
 
@@ -63,10 +57,19 @@ predicate writesRequestUrl(DataFlow::Node text, DataFlow::Node request) {
     or
     exists(DataFlow::FieldReadNode url, DataFlow::Node base |
       url.getField() = f and
-      writesUrl(text, base, _) and
+      writesUrl(text, base) and
       DataFlow::localFlow(url, base) and
       request.(DataFlow::PostUpdateNode).getPreUpdateNode() = valueBehind(url.getBase())
     )
+  )
+}
+
+/** Holds if `node` is the password parameter of `url.UserPassword`, which the error of Do hides. */
+predicate isUserPassword(DataFlow::Node node) {
+  exists(DataFlow::ParameterNode p | p = node and p.getPosition() = 1 |
+    [p.getCallable().asCallable(), p.getCallable().asSummarizedCallable()]
+        .asFunction()
+        .hasQualifiedName("net/url", "UserPassword")
   )
 }
 
@@ -79,9 +82,18 @@ predicate holdsNoText(DataFlow::Node node) {
 
 /** Holds if text in `pred` is part of the text in `succ`. */
 predicate textStep(DataFlow::Node pred, DataFlow::Node succ) {
-  TaintTracking::localTaintStep(pred, succ)
+  TaintTracking::localTaintStep(pred, succ) and
+  // Why: the error hides the password, but not the user name
+  not exists(DataFlow::CallNode user |
+    user.getTarget().hasQualifiedName("net/url", "UserPassword") and
+    pred = user.getArgument(1)
+  )
   or
-  writesUrl(pred, _, succ)
+  exists(DataFlow::CallNode user |
+    user.getTarget().hasQualifiedName("net/url", ["User", "UserPassword"]) and
+    pred = user.getArgument(0) and
+    succ = user.getResult()
+  )
   or
   exists(DataFlow::MethodCallNode call |
     call.getTarget().hasQualifiedName("net/url", "Values", ["Set", "Add"]) and
