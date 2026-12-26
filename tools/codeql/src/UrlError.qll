@@ -44,8 +44,7 @@ private predicate writesText(DataFlow::Node text, Field f, DataFlow::Node base, 
 private predicate writesUrl(DataFlow::Node text, DataFlow::Node base) {
   exists(Field f |
     f.hasQualifiedName("net/url", "URL",
-      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme", "User"]
-    ) and
+      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme", "User"]) and
     writesText(text, f, base, _)
   )
 }
@@ -73,10 +72,50 @@ predicate isUserPassword(DataFlow::Node node) {
   )
 }
 
+/** Holds if `succ` is a `url.UserPassword` result that hides the password `pred`. */
+predicate hidesPassword(DataFlow::Node pred, DataFlow::Node succ) {
+  exists(DataFlow::CallNode call |
+    call.getTarget().hasQualifiedName("net/url", "UserPassword") and
+    pred = call.getArgument(1) and
+    succ = call.getResult()
+  )
+}
+
+/** Holds if `succ` reads back the password that `pred` holds in `url.Userinfo`. */
+predicate showsPassword(DataFlow::Node pred, DataFlow::Node succ) {
+  exists(DataFlow::MethodCallNode call | pred = call.getReceiver() |
+    call.getTarget().hasQualifiedName("net/url", "Userinfo", "Password") and
+    succ = call.getResult(0)
+    or
+    call.getTarget().hasQualifiedName("net/url", "Userinfo", "String") and succ = call.getResult()
+  )
+}
+
 /** Holds if a value of the type of `node` cannot repeat a text. */
 predicate holdsNoText(DataFlow::Node node) {
   exists(Type t | t = node.getType().getUnderlyingType() |
     t instanceof BoolType or t instanceof NumericType
+  )
+}
+
+/**
+ * Holds if `node` has a container or pointer type, other than `*http.Request` or `*url.URL`.
+ */
+predicate isContainer(DataFlow::Node node) {
+  exists(Type t | t = node.getType().getUnderlyingType() |
+    t instanceof StructType
+    or
+    t instanceof ArrayType
+    or
+    t instanceof SliceType
+    or
+    t instanceof MapType
+    or
+    t instanceof ChanType
+    or
+    t instanceof PointerType and
+    not t.(PointerType).getBaseType().hasQualifiedName("net/http", "Request") and
+    not t.(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
   )
 }
 

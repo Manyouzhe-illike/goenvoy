@@ -239,3 +239,157 @@ func (c *keyClient) sliceFormatted(ctx context.Context) error {
 	_, err := c.http.Do(req)
 	return fmt.Errorf("x: %v", []callResult{{err: err}}) // $ Alert
 }
+
+// closureFieldLogged logs the error field of a captured result struct.
+func (c *keyClient) closureFieldLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := callResult{err: err}
+	func() { log.Print(o.err) }() // $ Alert
+}
+
+// closureStructLogged logs a captured result struct in a deferred closure.
+func (c *keyClient) closureStructLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := callResult{err: err}
+	defer func() { log.Print(o) }() // $ Alert
+}
+
+// closureSliceReturned returns a captured result slice through a called closure.
+func (c *keyClient) closureSliceReturned(ctx context.Context) []callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	rs := []callResult{{err: err}}
+	f := func() []callResult { return rs } // $ Alert
+	return f()                             // $ Alert
+}
+
+// closureMapLogged logs a captured result map in a called closure.
+func (c *keyClient) closureMapLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	m := map[string]callResult{"a": {err: err}}
+	func() { log.Print(m) }() // $ Alert
+}
+
+// closureArrayLogged logs a captured result array in a called closure.
+func (c *keyClient) closureArrayLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	rs := [1]callResult{{err: err}}
+	func() { log.Print(rs) }() // $ Alert
+}
+
+// closureChannelLogged logs the error of a result received from a captured channel.
+func (c *keyClient) closureChannelLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	ch := make(chan callResult, 1)
+	ch <- callResult{err: err}
+	func() { log.Print((<-ch).err) }() // $ Alert
+}
+
+// closureStatusLogged logs a sibling field of a captured result struct beside the Do error.
+func (c *keyClient) closureStatusLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := callResult{err: err, status: "x"}
+	func() { log.Print(o.status) }()
+}
+
+// pointerNilChecked returns the error field after checking a result pointer for nil.
+func (c *keyClient) pointerNilChecked(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := &callResult{err: err}
+	if o != nil {
+		return o.err // $ Alert
+	}
+	return nil
+}
+
+// pointerEarlyReturn returns a wrapped error pointer after an early return on nil.
+func (c *keyClient) pointerEarlyReturn(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := &retryError{cause: err}
+	if o == nil {
+		return nil
+	}
+	return o // $ Alert
+}
+
+// sliceNilChecked returns a result slice after checking it for nil.
+func (c *keyClient) sliceNilChecked(ctx context.Context) []callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	rs := []callResult{{err: err}}
+	if rs != nil {
+		return rs // $ Alert
+	}
+	return nil
+}
+
+// statusNilChecked returns a sibling field after checking a result pointer for nil.
+func (c *keyClient) statusNilChecked(ctx context.Context) string {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	o := &callResult{err: err, status: "x"}
+	if o != nil {
+		return o.status
+	}
+	return ""
+}
+
+// interfaceNilChecked returns a non-nil error interface holding a wrapped Do error.
+func (c *keyClient) interfaceNilChecked(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	var wrapped error = &retryError{cause: err}
+	if wrapped != nil {
+		return wrapped // $ Alert
+	}
+	return nil
+}
+
+// interfaceCaptured logs a captured error interface holding a wrapped Do error.
+func (c *keyClient) interfaceCaptured(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	var wrapped error = &retryError{cause: err}
+	func() { log.Print(wrapped) }() // $ Alert
+}
+
+// passwordInQuery sends a password read back from url.UserPassword in the query.
+func (c *keyClient) passwordInQuery(ctx context.Context) error {
+	p, _ := url.UserPassword("u", c.apiKey).Password()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?k="+p, http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// userinfoInPath sends a formatted url.UserPassword value in the URL path.
+func (c *keyClient) userinfoInPath(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/"+url.UserPassword("u", c.apiKey).String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// passwordFromRequest copies the password from the request URL Userinfo into RawQuery.
+func (c *keyClient) passwordFromRequest(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.User = url.UserPassword("u", c.apiKey)
+	p, _ := req.URL.User.Password()
+	req.URL.RawQuery = "k=" + p
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// passwordInUserinfo stores url.UserPassword on the request URL, where the Do error hides it.
+func (c *keyClient) passwordInUserinfo(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.User = url.UserPassword("u", c.apiKey)
+	_, err := c.http.Do(req)
+	return err
+}

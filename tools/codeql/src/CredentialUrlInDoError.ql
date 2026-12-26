@@ -14,6 +14,7 @@ import UrlError
 
 newtype TState =
   TText() or
+  TPassword() or
   TRequest() or
   TError()
 
@@ -82,8 +83,8 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     or
     isUserPassword(node)
     or
-    // Why: `captureStep` replaces the unordered flow through a captured variable
-    node = DataFlow::ssaNode(any(SsaUncertainWrite u))
+    // Why: `captureStep` orders this flow but drops contents, so containers keep the library's
+    node = DataFlow::ssaNode(any(SsaUncertainWrite u)) and not isContainer(node)
     or
     isRedactor(node.(DataFlow::CallNode).getTarget())
     or
@@ -91,7 +92,7 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     exists(Function f | isRedactor(f) | node = DataFlow::parameterNode(f.getParameter(_)))
     or
     // Why: `nonNilStep` leads past the test to the uses that a non-nil value reaches
-    isNilTest(node)
+    isNilTest(node) and not isContainer(node)
     or
     // Why: the cause inside the *url.Error of Do holds no URL
     node.(DataFlow::FieldReadNode).getField().hasQualifiedName("net/url", "Error", ["Err", "Op"])
@@ -111,9 +112,11 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       writesRequestUrl(node, _)
       or
       // Why: the operands of fmt.Errorf arrive as one slice, each operand is read as well
-      exists(DataFlow::ArgumentNode arg |
-        node = [arg, arg.getACorrespondingSyntacticArgument()]
-      )
+      exists(DataFlow::ArgumentNode arg | node = arg.getACorrespondingSyntacticArgument())
+      or
+      // Why: interface barriers stay, and an interface has no sibling fields
+      (captureStep(node, _) or nonNilStep(node, _)) and
+      node.getType().getUnderlyingType() instanceof InterfaceType
     ) and
     (
       c.asOneContent() instanceof DataFlow::ArrayContent
@@ -136,6 +139,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     (captureStep(pred, succ) or nonNilStep(pred, succ) or tailStep(pred, succ))
     or
     predState = TText() and succState = TText() and textStep(pred, succ)
+    or
+    predState = TText() and succState = TPassword() and hidesPassword(pred, succ)
+    or
+    predState = TPassword() and succState = TText() and showsPassword(pred, succ)
     or
     predState = TText() and
     succState = TRequest() and
