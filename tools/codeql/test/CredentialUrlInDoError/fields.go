@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -209,4 +210,32 @@ func (c *keyClient) channelOfResults(ctx context.Context) chan callResult {
 	ch := make(chan callResult, 1)
 	ch <- callResult{err: err}
 	return ch // $ Alert
+}
+
+// channelLogged logs a channel holding a result with the Do error.
+func (c *keyClient) channelLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	ch := make(chan callResult, 1)
+	ch <- callResult{err: err}
+	log.Print(ch)
+}
+
+// logStatus logs only the status field of a call result.
+func logStatus(o callResult) {
+	log.Print(o.status)
+}
+
+// statusLoggedByHelper passes a result with the Do error to logStatus.
+func (c *keyClient) statusLoggedByHelper(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	logStatus(callResult{err: err, status: "x"})
+}
+
+// sliceFormatted formats a slice holding a result with the Do error.
+func (c *keyClient) sliceFormatted(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	return fmt.Errorf("x: %v", []callResult{{err: err}}) // $ Alert
 }

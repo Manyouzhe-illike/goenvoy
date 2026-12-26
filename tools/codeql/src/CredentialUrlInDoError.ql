@@ -109,20 +109,22 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       or
       writesRequestUrl(node, _)
       or
-      // Why: calls with a body keep their field reads; reading a field-read base taints siblings
-      exists(DataFlow::ArgumentNode arg, DataFlow::CallNode call |
-        call = arg.getCall() and
+      // Why: the operands of fmt.Errorf arrive as one slice, each operand is read as well
+      exists(DataFlow::ArgumentNode arg |
         node = [arg, arg.getACorrespondingSyntacticArgument()]
-      |
-        not exists(call.getACalleeWithoutVirtualDispatch().getFuncDef())
       )
     ) and
     (
-      c.asOneContent() instanceof DataFlow::ArrayContent or
-      c.asOneContent() instanceof DataFlow::CollectionContent or
-      c.asOneContent() instanceof DataFlow::FieldContent or
-      c.asOneContent() instanceof DataFlow::MapValueContent or
+      c.asOneContent() instanceof DataFlow::ArrayContent
+      or
+      c.asOneContent() instanceof DataFlow::FieldContent
+      or
+      c.asOneContent() instanceof DataFlow::MapValueContent
+      or
       c.asOneContent() instanceof DataFlow::PointerContent
+      or
+      // Why: a logged channel prints an address
+      isReturned(node) and c.asOneContent() instanceof DataFlow::CollectionContent
     )
   }
 
