@@ -67,7 +67,7 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       exists(DataFlow::CallNode call | node = call.getASyntacticArgument() |
         call.getTarget().getPackage().getPath() = ["log", "log/slog"]
         or
-        // Why: a function value without results, such as a logger hook
+        // Why: one with a result is taken for a redactor or a check, so a pass-through is missed
         exists(Expr callee | callee = call.getCall().getCalleeExpr() |
           [callee, callee.(SelectorExpr).getSelector()].(Ident).refersTo(any(Variable v)) and
           callee.getType().getUnderlyingType().(SignatureType).getNumResult() = 0
@@ -109,17 +109,19 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       or
       writesRequestUrl(node, _)
       or
-      // Why: calls with a body keep their own field reads; reading at a field-read base taint-shares sibling fields
+      // Why: calls with a body keep their field reads; reading a field-read base taints siblings
       exists(DataFlow::ArgumentNode arg, DataFlow::CallNode call |
         call = arg.getCall() and
         node = [arg, arg.getACorrespondingSyntacticArgument()]
       |
-        not exists(call.getACalleeWithoutVirtualDispatch().getFuncDef()) or
-        call.getCalleeName() = "Error"
+        not exists(call.getACalleeWithoutVirtualDispatch().getFuncDef())
       )
     ) and
     (
+      c.asOneContent() instanceof DataFlow::ArrayContent or
+      c.asOneContent() instanceof DataFlow::CollectionContent or
       c.asOneContent() instanceof DataFlow::FieldContent or
+      c.asOneContent() instanceof DataFlow::MapValueContent or
       c.asOneContent() instanceof DataFlow::PointerContent
     )
   }

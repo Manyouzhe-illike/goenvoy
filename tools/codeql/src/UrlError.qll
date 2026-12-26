@@ -89,12 +89,6 @@ predicate textStep(DataFlow::Node pred, DataFlow::Node succ) {
     pred = user.getArgument(1)
   )
   or
-  exists(DataFlow::CallNode user |
-    user.getTarget().hasQualifiedName("net/url", ["User", "UserPassword"]) and
-    pred = user.getArgument(0) and
-    succ = user.getResult()
-  )
-  or
   exists(DataFlow::MethodCallNode call |
     call.getTarget().hasQualifiedName("net/url", "Values", ["Set", "Add"]) and
     pred = call.getArgument(1) and

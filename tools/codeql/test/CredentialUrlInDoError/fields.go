@@ -135,3 +135,78 @@ func (c *fieldClient) retryHookChecked(ctx context.Context) bool {
 	}
 	return false
 }
+
+// sliceOfResults returns a slice literal holding a result struct with the Do error.
+func (c *keyClient) sliceOfResults(ctx context.Context) []callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	rs := []callResult{{err: err}}
+	return rs // $ Alert
+}
+
+// appendedResultLogged logs a slice after appending a result struct with the Do error.
+func (c *keyClient) appendedResultLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	var rs []callResult
+	rs = append(rs, callResult{err: err})
+	log.Print(rs) // $ Alert
+}
+
+// arrayOfResults returns an array holding a result struct with the Do error.
+func (c *keyClient) arrayOfResults(ctx context.Context) [2]callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	var rs [2]callResult
+	rs[0] = callResult{err: err}
+	return rs // $ Alert
+}
+
+// mapOfResults returns a map literal holding a result struct with the Do error.
+func (c *keyClient) mapOfResults(ctx context.Context) map[string]callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	return map[string]callResult{"a": {err: err}} // $ Alert
+}
+
+// mapOfResultsLogged logs a map after storing a result struct with the Do error.
+func (c *keyClient) mapOfResultsLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	m := map[string]callResult{}
+	m["a"] = callResult{err: err}
+	log.Print(m) // $ Alert
+}
+
+// statusInSliceLogged logs a sibling field from a slice element beside the stored Do error.
+func (c *keyClient) statusInSliceLogged(ctx context.Context) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	rs := []callResult{{err: err, status: "x"}}
+	log.Print(rs[0].status)
+}
+
+// schemeWritten writes the key to the Scheme of the request URL.
+func (c *keyClient) schemeWritten(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.Scheme = c.apiKey
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// rawFragmentWritten writes the key to the RawFragment of the request URL.
+func (c *keyClient) rawFragmentWritten(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.RawFragment = c.apiKey
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// channelOfResults returns a channel that holds a struct with the stored Do error.
+func (c *keyClient) channelOfResults(ctx context.Context) chan callResult {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
+	_, err := c.http.Do(req)
+	ch := make(chan callResult, 1)
+	ch <- callResult{err: err}
+	return ch // $ Alert
+}
