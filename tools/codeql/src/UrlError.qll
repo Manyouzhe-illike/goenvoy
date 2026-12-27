@@ -40,6 +40,21 @@ private predicate writesText(DataFlow::Node text, Field f, DataFlow::Node base, 
   )
 }
 
+/** Holds if `text` is written at `at` as the user name of the URL `base`, and `after` is `base` with it. */
+private predicate writesUserName(
+  DataFlow::Node text, DataFlow::Node base, DataFlow::Node after, IR::Instruction at
+) {
+  exists(Field f, DataFlow::CallNode user, DataFlow::Node stored |
+    DataFlow::localFlow(user, stored)
+  |
+    f.hasQualifiedName("net/url", "URL", "User") and
+    writesText(stored, f, base, after) and
+    at.(IR::WriteInstruction).writesField(_, f, stored.asInstruction()) and
+    user.getTarget().hasQualifiedName("net/url", ["User", "UserPassword"]) and
+    text = user.getArgument(0)
+  )
+}
+
 /** Holds if `url` is read from or written to the `URL` field of `request`. */
 private predicate hasRequestUrl(DataFlow::Node request, DataFlow::Node url) {
   exists(Field f | f.hasQualifiedName("net/http", "Request", "URL") |
@@ -62,11 +77,13 @@ private predicate writesUrlParam(DataFlow::ParameterNode p) {
 private predicate writesUrl(DataFlow::Node text, DataFlow::Node base, IR::Instruction at) {
   exists(Field f |
     f.hasQualifiedName("net/url", "URL",
-      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme", "User"]
-    ) and
+      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme"]) and
     writesText(text, f, base, _) and
     at.(IR::WriteInstruction).writesField(_, f, text.asInstruction())
   )
+  or
+  // Why: the error hides the password, but not the user name
+  writesUserName(text, base, _, at)
   or
   exists(DataFlow::CallNode call, DataFlow::ParameterNode p, DataFlow::ArgumentNode arg |
     writesUrlParam(p) and
@@ -108,9 +125,7 @@ private predicate reachesUrlWrite(
 
 /** Holds if `text` is written at `at` into the URL held by `v`. */
 private predicate writesCurrentUrl(DataFlow::Node text, SsaSourceVariable v, IR::Instruction at) {
-  exists(ControlFlow::Node link |
-    writesUrlOf(text, v, link, at) and reachesUrlWrite(v, link, at)
-  )
+  exists(ControlFlow::Node link | writesUrlOf(text, v, link, at) and reachesUrlWrite(v, link, at))
 }
 
 /** Holds if control passes from the URL write `at` of `v` to `node` without replacing `v`. */
@@ -148,15 +163,6 @@ predicate writesRequestUrl(DataFlow::Node text, DataFlow::Node request) {
   )
 }
 
-/** Holds if `node` is the password parameter of `url.UserPassword`, which the error of Do hides. */
-predicate isUserPassword(DataFlow::Node node) {
-  exists(DataFlow::ParameterNode p | p = node and p.getPosition() = 1 |
-    [p.getCallable().asCallable(), p.getCallable().asSummarizedCallable()]
-        .asFunction()
-        .hasQualifiedName("net/url", "UserPassword")
-  )
-}
-
 /** Holds if a value of the type of `node` cannot repeat a text. */
 predicate holdsNoText(DataFlow::Node node) {
   exists(Type t | t = node.getType().getUnderlyingType() |
@@ -164,20 +170,33 @@ predicate holdsNoText(DataFlow::Node node) {
   )
 }
 
+/**
+ * Holds if `node` has a container or pointer type, other than `*http.Request` or `*url.URL`.
+ */
+predicate isContainer(DataFlow::Node node) {
+  exists(Type t | t = node.getType().getUnderlyingType() |
+    t instanceof StructType
+    or
+    t instanceof ArrayType
+    or
+    t instanceof SliceType
+    or
+    t instanceof MapType
+    or
+    t instanceof ChanType
+    or
+    t instanceof PointerType and
+    not t.(PointerType).getBaseType().hasQualifiedName("net/http", "Request") and
+    not t.(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
+  )
+}
+
 /** Holds if text in `pred` is part of the text in `succ`. */
 predicate textStep(DataFlow::Node pred, DataFlow::Node succ) {
-  TaintTracking::localTaintStep(pred, succ) and
-  // Why: the error hides the password, but not the user name
-  not exists(DataFlow::CallNode user |
-    user.getTarget().hasQualifiedName("net/url", "UserPassword") and
-    pred = user.getArgument(1)
-  )
+  TaintTracking::localTaintStep(pred, succ)
   or
-  exists(DataFlow::CallNode user |
-    user.getTarget().hasQualifiedName("net/url", ["User", "UserPassword"]) and
-    pred = user.getArgument(0) and
-    succ = user.getResult()
-  )
+  // Why: a read of another field stays silent, so only the user name marks the whole URL
+  writesUserName(pred, _, succ, _)
   or
   exists(DataFlow::MethodCallNode call |
     call.getTarget().hasQualifiedName("net/url", "Values", ["Set", "Add"]) and
@@ -228,6 +247,16 @@ private predicate startsBranch(ControlFlow::Node node, EqualityTestExpr test, bo
     node.isAfterTrue(test) and isNil = test.getPolarity()
     or
     node.isAfterFalse(test) and isNil = test.getPolarity().booleanNot()
+    or
+    // Why: a case matches when the comparison equals the tag, which is true if left out
+    not exists(ExpressionSwitchStmt s | s.getACase().getAnExpr().stripParens() = test |
+      exists(s.getExpr()) and not s.getExpr().getBoolValue() = true
+    ) and
+    exists(MatchingSuccessor branch | node.isAfterValue(test, branch) |
+      if branch.isMatch()
+      then isNil = test.getPolarity()
+      else isNil = test.getPolarity().booleanNot()
+    )
   )
 }
 
@@ -407,7 +436,11 @@ private predicate updatesCaptured(DataFlow::Node pred, SsaSourceVariable v, IR::
 private predicate holdsAfter(
   IR::Instruction write, SsaSourceVariable v, ControlFlow::Node node, boolean entered
 ) {
-  (updatesCaptured(_, v, write) or v.isCaptured() and writesCurrentUrl(_, v, write)) and
+  (
+    updatesCaptured(_, v, write)
+    or
+    v.isCaptured() and writesCurrentUrl(_, v, write)
+  ) and
   node = write and
   entered = false
   or

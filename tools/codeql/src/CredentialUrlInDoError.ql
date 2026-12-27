@@ -54,9 +54,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
 
   predicate isSource(DataFlow::Node node, FlowState state) {
     state = TText() and
+    // Why: case marks word starts in camelCase, so (?i:...) covers only the credential part
     node.(DataFlow::FieldReadNode)
         .getFieldName()
-        .regexpMatch("(?i)(?!\\w*(page|cursor|continuation|sync)_?token$)\\w*(api_?key|password|passwd|secret|token)")
+        .regexpMatch("(?!((\\w*_)?|\\w*[a-z0-9](?=[A-Z]))([Pp]age|[Cc]ursor|[Cc]ontinuation|[Ss]ync)_?[Tt]oken$)\\w*(?i:api_?key|password|passwd|secret|token)")
   }
 
   predicate isSink(DataFlow::Node node, FlowState state) {
@@ -67,7 +68,7 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       exists(DataFlow::CallNode call | node = call.getASyntacticArgument() |
         call.getTarget().getPackage().getPath() = ["log", "log/slog"]
         or
-        // Why: a function value without results, such as a logger hook
+        // Why: one with a result is taken for a redactor or a check, so a pass-through is missed
         exists(Expr callee | callee = call.getCall().getCalleeExpr() |
           [callee, callee.(SelectorExpr).getSelector()].(Ident).refersTo(any(Variable v)) and
           callee.getType().getUnderlyingType().(SignatureType).getNumResult() = 0
@@ -79,10 +80,8 @@ module CredentialConfig implements DataFlow::StateConfigSig {
   predicate isBarrier(DataFlow::Node node) {
     holdsNoText(node)
     or
-    isUserPassword(node)
-    or
-    // Why: `captureStep` replaces the unordered flow through a captured variable
-    node = DataFlow::ssaNode(any(SsaUncertainWrite u))
+    // Why: `captureStep` orders this flow but drops contents, so containers keep the library's
+    node = DataFlow::ssaNode(any(SsaUncertainWrite u)) and not isContainer(node)
     or
     isRedactor(node.(DataFlow::CallNode).getTarget())
     or
@@ -90,7 +89,7 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     exists(Function f | isRedactor(f) | node = DataFlow::parameterNode(f.getParameter(_)))
     or
     // Why: `nonNilStep` leads past the test to the uses that a non-nil value reaches
-    isNilTest(node)
+    isNilTest(node) and not isContainer(node)
     or
     // Why: the cause inside the *url.Error of Do holds no URL
     node.(DataFlow::FieldReadNode).getField().hasQualifiedName("net/url", "Error", ["Err", "Op"])
@@ -109,20 +108,30 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       or
       writesRequestUrl(node, _)
       or
-      captureStep(node, _)
+      // Why: the operands of fmt.Errorf arrive as one slice, each operand is read as well
+      exists(DataFlow::ArgumentNode arg | node = arg.getACorrespondingSyntacticArgument())
       or
-      // Why: calls with a body keep their own field reads; reading at a field-read base taint-shares sibling fields
-      exists(DataFlow::ArgumentNode arg, DataFlow::CallNode call |
-        call = arg.getCall() and
-        node = [arg, arg.getACorrespondingSyntacticArgument()]
-      |
-        not exists(call.getACalleeWithoutVirtualDispatch().getFuncDef()) or
-        call.getCalleeName() = "Error"
+      // Why: these steps drop contents; an interface has no sibling fields, a URL text holds them all
+      (captureStep(node, _) or nonNilStep(node, _)) and
+      (
+        node.getType().getUnderlyingType() instanceof InterfaceType or
+        node.getType().(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
       )
     ) and
     (
-      c.asOneContent() instanceof DataFlow::FieldContent or
+      c.asOneContent() instanceof DataFlow::ArrayContent
+      or
+      // Why: `writesUserName` follows the user name, the error hides the password
+      exists(Field f | f = c.asOneContent().(DataFlow::FieldContent).getField() |
+        not f.hasQualifiedName("net/url", "URL", "User")
+      )
+      or
+      c.asOneContent() instanceof DataFlow::MapValueContent
+      or
       c.asOneContent() instanceof DataFlow::PointerContent
+      or
+      // Why: a logged channel prints an address
+      isReturned(node) and c.asOneContent() instanceof DataFlow::CollectionContent
     )
   }
 

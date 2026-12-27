@@ -99,3 +99,14 @@ func (c *keyClient) otherURLHelperWritten(ctx context.Context) error {
 	_, err := c.http.Do(req)
 	return err
 }
+
+// nilTestedURL writes the key to a URL that is compared with nil before the request is built.
+func (c *keyClient) nilTestedURL(ctx context.Context, u *url.URL) error {
+	u.RawQuery = "key=" + c.apiKey
+	if u == nil {
+		return nil
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
