@@ -149,3 +149,126 @@ func closeFile(f *os.File) error {
 	// ok: closed-test-server
 	return f.Close()
 }
+
+// closeVarListener closes a listener declared with var.
+func closeVarListener() error {
+	var ln, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	// ruleid: closed-test-server
+	return ln.Close()
+}
+
+// closeVarServer closes a server declared with var.
+func closeVarServer(h http.Handler) {
+	var srv = httptest.NewServer(h)
+	// ruleid: closed-test-server
+	srv.Close()
+}
+
+// closeServerAlias closes a server through a second variable.
+func closeServerAlias(h http.Handler) {
+	srv := httptest.NewServer(h)
+	s := srv
+	// ruleid: closed-test-server
+	s.Close()
+}
+
+// closeListenerAlias closes a listener through a second variable.
+func closeListenerAlias() error {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	l := ln
+	// ruleid: closed-test-server
+	return l.Close()
+}
+
+// closeShadowedConn closes a connection that shadows the listener.
+func closeShadowedConn(t *testing.T) error {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	t.Cleanup(func() {
+		// ok: closed-test-server
+		if closeErr := ln.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	if ln, err := ln.Accept(); err == nil {
+		// ok: closed-test-server
+		return ln.Close()
+	} else {
+		return err
+	}
+}
+
+// cleanupNamedServer registers a named callback that only runs at cleanup.
+func cleanupNamedServer(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	cleanup := func() {
+		// ok: closed-test-server
+		srv.Close()
+	}
+	t.Cleanup(cleanup)
+}
+
+// deferNamedServer defers a named callback that only runs at the end.
+func deferNamedServer(h http.Handler) {
+	srv := httptest.NewServer(h)
+	cleanup := func() {
+		// ok: closed-test-server
+		srv.Close()
+	}
+	defer cleanup()
+}
+
+// closeServerEarly invokes the registered cleanup before the test ends.
+func closeServerEarly(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	cleanup := func() {
+		// ruleid: closed-test-server
+		srv.Close()
+	}
+	t.Cleanup(cleanup)
+	cleanup()
+}
+
+// closeServerListener releases the port through the server's listener.
+func closeServerListener(h http.Handler) error {
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	// ruleid: closed-test-server
+	return srv.Listener.Close()
+}
+
+// closeURLResponse closes the body returned by a request to the server URL.
+func closeURLResponse(t *testing.T, h http.Handler) error {
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	// ok: closed-test-server
+	return resp.Body.Close()
+}
+
+// closeClientResponse closes the body returned by the server's client.
+func closeClientResponse(h http.Handler) error {
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL)
+	if err != nil {
+		return err
+	}
+	// ok: closed-test-server
+	return resp.Body.Close()
+}

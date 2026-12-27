@@ -3,46 +3,46 @@ rules:
     message: "a released port can be taken by another test's server; keep the listener bound and drop connections, as droppingURL does."
     severity: ERROR
     languages: [go]
-    patterns:
-      - pattern-either:
-          - pattern: "($S : *httptest.Server).Close()"
-          - patterns:
-              - pattern-either:
-                  - pattern-inside: |
-                      $S := httptest.NewServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S = httptest.NewServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S := httptest.NewTLSServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S = httptest.NewTLSServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S := httptest.NewUnstartedServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S = httptest.NewUnstartedServer(...)
-                      ...
-                  - pattern-inside: |
-                      $S, $ERR := net.Listen(...)
-                      ...
-                  - pattern-inside: |
-                      $S, $ERR = net.Listen(...)
-                      ...
-              - pattern: $S.Close()
-      - pattern-not-inside: defer $X.Close()
-      - pattern-not-inside: |
-          defer func(...) {
-            ...
-          }(...)
-      - pattern-not-inside: |
-          $T.Cleanup(func(...) {
-            ...
-          })
-      - pattern-not-inside: |
-          Cleanup(func(...) {
-            ...
-          })
+    mode: taint
+    options:
+      taint_assume_safe_functions: true
+    pattern-sources:
+      - pattern: httptest.NewServer(...)
+      - pattern: httptest.NewTLSServer(...)
+      - pattern: httptest.NewUnstartedServer(...)
+      - pattern: net.Listen(...)
+      - pattern: "($S : *httptest.Server)"
+    # Why: only the receiver inside a cleanup-only callback is safe to close.
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CALLBACK = func() {
+                    ...
+                    $X.Close()
+                    ...
+                  }
+                  ...
+                  $T.Cleanup($CALLBACK)
+              - pattern: |
+                  $CALLBACK = func() {
+                    ...
+                    $X.Close()
+                    ...
+                  }
+                  ...
+                  defer $CALLBACK()
+          - pattern-not-inside: |
+              $CALLBACK = ...
+              ...
+              $CALLBACK()
+              ...
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: $X.Close()
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              $T.Cleanup(func(...) {
+                ...
+              })
