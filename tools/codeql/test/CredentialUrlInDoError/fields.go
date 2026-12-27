@@ -426,3 +426,60 @@ func (c *keyClient) passwordInString(ctx context.Context) error {
 	_, err := c.http.Do(req)
 	return err
 }
+
+// urlEarlyReturn compares the URL with nil after the key is in its query.
+func (c *keyClient) urlEarlyReturn(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	if u == nil {
+		return nil
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// urlNilChecked sends the URL with the key in its path only when it is not nil.
+func (c *keyClient) urlNilChecked(ctx context.Context) error {
+	u := &url.URL{Scheme: "https", Host: c.base}
+	u.Path = "/bot" + c.apiKey
+	if u != nil {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+		_, err := c.http.Do(req)
+		return err // $ Alert
+	}
+
+	return nil
+}
+
+// urlText returns an empty text for a nil URL.
+func urlText(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+
+	return u.String()
+}
+
+// urlNilCheckedInHelper formats the URL in a helper that compares it with nil.
+func (c *keyClient) urlNilCheckedInHelper(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, urlText(u), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// hostNilChecked sends only the scheme and the host of a URL that is compared with nil.
+func (c *keyClient) hostNilChecked(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	if u == nil {
+		return nil
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.Scheme+"://"+u.Host, http.NoBody)
+	_, err := c.http.Do(req)
+	return err
+}

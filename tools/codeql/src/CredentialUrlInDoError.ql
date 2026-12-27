@@ -89,7 +89,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     exists(Function f | isRedactor(f) | node = DataFlow::parameterNode(f.getParameter(_)))
     or
     // Why: `nonNilStep` leads past the test to the uses that a non-nil value reaches
-    isNilTest(node) and not isContainer(node)
+    isNilTest(node) and
+    not isContainer(node) and
+    // Why: `nonNilStep` drops the fields of a URL, and one of them holds the credential
+    not node.getType().(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
     or
     // Why: the cause inside the *url.Error of Do holds no URL
     node.(DataFlow::FieldReadNode).getField().hasQualifiedName("net/url", "Error", ["Err", "Op"])
