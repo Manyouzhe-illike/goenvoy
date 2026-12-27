@@ -393,3 +393,36 @@ func (c *keyClient) passwordInUserinfo(ctx context.Context) error {
 	_, err := c.http.Do(req)
 	return err
 }
+
+// passwordFormatted formats a Userinfo value into the query with fmt.Sprintf.
+func (c *keyClient) passwordFormatted(ctx context.Context) error {
+	i := url.UserPassword("u", c.apiKey)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s?a=%s", c.base, i), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// passwordStringer calls String through fmt.Stringer to put the password in the query.
+func (c *keyClient) passwordStringer(ctx context.Context) error {
+	var s fmt.Stringer = url.UserPassword("u", c.apiKey)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?a="+s.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// userNameInString sends the key as the user name of a formatted URL.
+func (c *keyClient) userNameInString(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.User = url.UserPassword(c.apiKey, "x")
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// passwordInString sends the key as the password of a formatted URL, which the Do error hides.
+func (c *keyClient) passwordInString(ctx context.Context) error {
+	u := url.URL{Scheme: "https", Host: c.base, User: url.UserPassword("u", c.apiKey)}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err
+}

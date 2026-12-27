@@ -14,7 +14,6 @@ import UrlError
 
 newtype TState =
   TText() or
-  TPassword() or
   TRequest() or
   TError()
 
@@ -81,8 +80,6 @@ module CredentialConfig implements DataFlow::StateConfigSig {
   predicate isBarrier(DataFlow::Node node) {
     holdsNoText(node)
     or
-    isUserPassword(node)
-    or
     // Why: `captureStep` orders this flow but drops contents, so containers keep the library's
     node = DataFlow::ssaNode(any(SsaUncertainWrite u)) and not isContainer(node)
     or
@@ -121,7 +118,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     (
       c.asOneContent() instanceof DataFlow::ArrayContent
       or
-      c.asOneContent() instanceof DataFlow::FieldContent
+      // Why: `writesUserName` follows the user name, the error hides the password
+      exists(Field f | f = c.asOneContent().(DataFlow::FieldContent).getField() |
+        not f.hasQualifiedName("net/url", "URL", "User")
+      )
       or
       c.asOneContent() instanceof DataFlow::MapValueContent
       or
@@ -139,10 +139,6 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     (captureStep(pred, succ) or nonNilStep(pred, succ) or tailStep(pred, succ))
     or
     predState = TText() and succState = TText() and textStep(pred, succ)
-    or
-    predState = TText() and succState = TPassword() and hidesPassword(pred, succ)
-    or
-    predState = TPassword() and succState = TText() and showsPassword(pred, succ)
     or
     predState = TText() and
     succState = TRequest() and
