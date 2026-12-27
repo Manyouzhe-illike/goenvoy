@@ -12,7 +12,7 @@ rules:
       - pattern: httptest.NewUnstartedServer(...)
       - pattern: net.Listen(...)
       - pattern: "($S : *httptest.Server)"
-    # Why: only the receiver inside a cleanup-only callback is safe to close.
+    # Why: a function literal is seen to run only at cleanup; a declared helper could be called early.
     pattern-sanitizers:
       - patterns:
           - pattern-either:
