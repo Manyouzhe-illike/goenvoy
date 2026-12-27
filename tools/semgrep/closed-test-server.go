@@ -272,3 +272,52 @@ func closeClientResponse(h http.Handler) error {
 	// ok: closed-test-server
 	return resp.Body.Close()
 }
+
+// closeOtherBeforeCleanup closes one server before registering cleanup for another.
+func closeOtherBeforeCleanup(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	other := httptest.NewServer(h)
+	cleanup := func() {
+		// ok: closed-test-server
+		other.Close()
+	}
+	// ruleid: closed-test-server
+	srv.Close()
+	t.Cleanup(cleanup)
+}
+
+// logAroundCleanup registers a callback that logs before and after the close.
+func logAroundCleanup(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	cleanup := func() {
+		t.Log("closing")
+		// ok: closed-test-server
+		srv.Close()
+		t.Log("closed")
+	}
+	t.Log(srv.URL)
+	t.Cleanup(cleanup)
+}
+
+// logAroundDefer defers a callback that logs before and after the close.
+func logAroundDefer(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	cleanup := func() {
+		t.Log("closing")
+		// ok: closed-test-server
+		srv.Close()
+		t.Log("closed")
+	}
+	t.Log(srv.URL)
+	defer cleanup()
+}
+
+// closeThroughRunner hands the callback to a function that runs it at once.
+func closeThroughRunner(h http.Handler, run func(func())) {
+	srv := httptest.NewServer(h)
+	stop := func() {
+		// ruleid: closed-test-server
+		srv.Close()
+	}
+	run(stop)
+}
