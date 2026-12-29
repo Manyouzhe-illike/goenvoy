@@ -198,6 +198,7 @@ func (c *keyClient) schemeWritten(ctx context.Context) error {
 // rawFragmentWritten writes the key to the RawFragment of the request URL; the error does not print a RawFragment without a matching Fragment.
 func (c *keyClient) rawFragmentWritten(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.Fragment = ""
 	req.URL.RawFragment = c.apiKey
 	_, err := c.http.Do(req)
 	return err
@@ -206,6 +207,7 @@ func (c *keyClient) rawFragmentWritten(ctx context.Context) error {
 // rawPathWritten writes the key to the RawPath of the request URL; the error does not print a RawPath without a matching Path.
 func (c *keyClient) rawPathWritten(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.Path = ""
 	req.URL.RawPath = c.apiKey
 	_, err := c.http.Do(req)
 	return err
@@ -490,4 +492,58 @@ func (c *keyClient) hostNilChecked(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.Scheme+"://"+u.Host, http.NoBody)
 	_, err := c.http.Do(req)
 	return err
+}
+
+// rawPathMatches writes the key to the Path and its encoded form to the RawPath, so the error prints it.
+func (c *keyClient) rawPathMatches(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.Path = "/" + c.apiKey
+	req.URL.RawPath = "/" + url.PathEscape(c.apiKey)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// rawFragmentMatches writes the key to the Fragment and its encoded form to the RawFragment.
+func (c *keyClient) rawFragmentMatches(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.Fragment = c.apiKey
+	req.URL.RawFragment = url.PathEscape(c.apiKey)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// authClient sends its password in a header.
+type authClient struct {
+	base     string
+	password string
+	http     *http.Client
+}
+
+// newAuthClient returns a client that holds the password.
+func newAuthClient(base, password string, opts ...func(*authClient)) (*authClient, error) {
+	c := &authClient{base: base, password: password, http: http.DefaultClient}
+	for _, o := range opts {
+		o(c)
+	}
+	return c, nil
+}
+
+// send puts the password in a header and returns the raw error.
+func (c *authClient) send(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/status", http.NoBody)
+	if err != nil {
+		return nil
+	}
+	req.SetBasicAuth("user", c.password)
+	_, err = c.http.Do(req)
+	return err
+}
+
+// passwordInHeader hands the key to a client that keeps it out of the URL.
+func (c *keyClient) passwordInHeader(ctx context.Context) error {
+	auth, err := newAuthClient(c.base, c.apiKey)
+	if err != nil {
+		return nil
+	}
+	return auth.send(ctx)
 }

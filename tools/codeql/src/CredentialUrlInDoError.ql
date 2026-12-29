@@ -49,15 +49,35 @@ predicate isReturned(DataFlow::Node node) {
   )
 }
 
+/** Holds if a field named `name` holds a credential. */
+bindingset[name]
+predicate isCredentialName(string name) {
+  // Why: case marks word starts in camelCase, so (?i:...) covers only the credential part
+  name.regexpMatch("(?!((\\w*_)?|\\w*[a-z0-9](?=[A-Z]))([Pp]age|[Cc]ursor|[Cc]ontinuation|[Ss]ync)_?[Tt]oken$)\\w*(?i:api_?key|password|passwd|secret|token)")
+}
+
+/** Holds if `t` is `url.URL` or a pointer to it. */
+predicate isUrl(Type t) {
+  t.hasQualifiedName("net/url", "URL") or
+  t.(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
+}
+
+/** Holds if the code writes a value to `f` that an error or a log can repeat. */
+predicate isTextField(Field f) {
+  any(Write w).writesField(_, f, _) and
+  // Why: `writesUserName` follows the user name, the error hides the password
+  not f.hasQualifiedName("net/url", "URL", "User") and
+  not exists(Type t | t = f.getType().getUnderlyingType() |
+    t instanceof BoolType or t instanceof NumericType or t instanceof SignatureType
+  )
+}
+
 module CredentialConfig implements DataFlow::StateConfigSig {
   class FlowState = TState;
 
   predicate isSource(DataFlow::Node node, FlowState state) {
     state = TText() and
-    // Why: case marks word starts in camelCase, so (?i:...) covers only the credential part
-    node.(DataFlow::FieldReadNode)
-        .getFieldName()
-        .regexpMatch("(?!((\\w*_)?|\\w*[a-z0-9](?=[A-Z]))([Pp]age|[Cc]ursor|[Cc]ontinuation|[Ss]ync)_?[Tt]oken$)\\w*(?i:api_?key|password|passwd|secret|token)")
+    isCredentialName(node.(DataFlow::FieldReadNode).getFieldName())
   }
 
   predicate isSink(DataFlow::Node node, FlowState state) {
@@ -105,14 +125,21 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     )
   }
 
+  // Why: a pair of each argument with each field of all packages makes the scan of the tree time out
   predicate allowImplicitRead(DataFlow::Node node, DataFlow::ContentSet c) {
+    // Why: a call such as u.String() reads the fields of the URL, and only those
+    node = any(DataFlow::ArgumentNode arg).getACorrespondingSyntacticArgument() and
+    isUrl(node.getType()) and
+    isTextField(c.asOneContent().(DataFlow::FieldContent).getField()) and
+    c.asOneContent().(DataFlow::FieldContent).getField().hasQualifiedName("net/url", "URL", _)
+    or
     (
       isSink(node, _)
       or
       writesRequestUrl(node, _)
       or
       // Why: the operands of fmt.Errorf arrive as one slice, each operand is read as well
-      exists(DataFlow::ArgumentNode arg | node = arg.getACorrespondingSyntacticArgument())
+      node = any(DataFlow::ImplicitVarargsSlice slice).getCallNode().getAnImplicitVarargsArgument()
       or
       // Why: interface barriers stay, and an interface has no sibling fields
       (captureStep(node, _) or nonNilStep(node, _)) and
@@ -121,9 +148,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     (
       c.asOneContent() instanceof DataFlow::ArrayContent
       or
-      // Why: `writesUserName` follows the user name, the error hides the password
       exists(Field f | f = c.asOneContent().(DataFlow::FieldContent).getField() |
-        not f.hasQualifiedName("net/url", "URL", "User")
+        isTextField(f) and
+        // Why: a client passed to an option holds its password, and its base URL would count as one too
+        not (isSink(node, _) and isCredentialName(f.getName()))
       )
       or
       c.asOneContent() instanceof DataFlow::MapValueContent
