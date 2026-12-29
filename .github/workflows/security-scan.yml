@@ -48,6 +48,7 @@ jobs:
                 sh -ec 'mkdir -p /src && tar -xf - -C /src && cd /src && \
                   { semgrep --test --metrics=off tools/semgrep/ 1>&2 || exit 3; } && rc=0 && \
                   semgrep scan \
+                    --timeout 60 \
                     --config p/golang \
                     --config p/security-audit \
                     --config tools/semgrep/ \

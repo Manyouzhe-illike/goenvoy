@@ -1,6 +1,6 @@
 rules:
   - id: closed-test-server
-    message: "a released port can be taken by another test's server; keep the listener bound and drop connections, as droppingURL does."
+    message: "a released port can be taken by another test's server; keep the listener bound and drop connections, as droppingURL does; close with t.Cleanup(srv.Close), or in a function literal written directly in t.Cleanup or defer."
     severity: ERROR
     languages: [go]
     mode: taint
@@ -12,28 +12,6 @@ rules:
       - pattern: httptest.NewUnstartedServer(...)
       - pattern: net.Listen(...)
       - pattern: "($S : *httptest.Server)"
-    # Why: a function literal is seen to run only at cleanup; a declared helper could be called early.
-    pattern-sanitizers:
-      - patterns:
-          - pattern-either:
-              - pattern: |
-                  $CALLBACK = func() {
-                    ...
-                    $X.Close()
-                  }
-                  ...
-                  $T.Cleanup($CALLBACK)
-              - pattern: |
-                  $CALLBACK = func() {
-                    ...
-                    $X.Close()
-                  }
-                  ...
-                  defer $CALLBACK()
-          - pattern-not-inside: |
-              ...
-              $CALLBACK()
-          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern: $X.Close()

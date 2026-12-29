@@ -206,21 +206,21 @@ func closeShadowedConn(t *testing.T) error {
 	}
 }
 
-// cleanupNamedServer registers a named callback that only runs at cleanup.
+// cleanupNamedServer registers a named callback for cleanup; a named callback is refused.
 func cleanupNamedServer(t *testing.T, h http.Handler) {
 	srv := httptest.NewServer(h)
 	cleanup := func() {
-		// ok: closed-test-server
+		// ruleid: closed-test-server
 		srv.Close()
 	}
 	t.Cleanup(cleanup)
 }
 
-// deferNamedServer defers a named callback that only runs at the end.
+// deferNamedServer defers a named callback; a named callback is refused.
 func deferNamedServer(h http.Handler) {
 	srv := httptest.NewServer(h)
 	cleanup := func() {
-		// ok: closed-test-server
+		// ruleid: closed-test-server
 		srv.Close()
 	}
 	defer cleanup()
@@ -273,12 +273,12 @@ func closeClientResponse(h http.Handler) error {
 	return resp.Body.Close()
 }
 
-// closeOtherBeforeCleanup closes one server before registering cleanup for another.
+// closeOtherBeforeCleanup closes one server before registering cleanup for another; a named callback is refused.
 func closeOtherBeforeCleanup(t *testing.T, h http.Handler) {
 	srv := httptest.NewServer(h)
 	other := httptest.NewServer(h)
 	cleanup := func() {
-		// ok: closed-test-server
+		// ruleid: closed-test-server
 		other.Close()
 	}
 	// ruleid: closed-test-server
@@ -286,12 +286,12 @@ func closeOtherBeforeCleanup(t *testing.T, h http.Handler) {
 	t.Cleanup(cleanup)
 }
 
-// logAroundCleanup registers a callback that logs before and after the close.
+// logAroundCleanup registers a named callback that logs around the close; a named callback is refused.
 func logAroundCleanup(t *testing.T, h http.Handler) {
 	srv := httptest.NewServer(h)
 	cleanup := func() {
 		t.Log("closing")
-		// ok: closed-test-server
+		// ruleid: closed-test-server
 		srv.Close()
 		t.Log("closed")
 	}
@@ -299,12 +299,12 @@ func logAroundCleanup(t *testing.T, h http.Handler) {
 	t.Cleanup(cleanup)
 }
 
-// logAroundDefer defers a callback that logs before and after the close.
+// logAroundDefer defers a named callback that logs around the close; a named callback is refused.
 func logAroundDefer(t *testing.T, h http.Handler) {
 	srv := httptest.NewServer(h)
 	cleanup := func() {
 		t.Log("closing")
-		// ok: closed-test-server
+		// ruleid: closed-test-server
 		srv.Close()
 		t.Log("closed")
 	}
@@ -320,4 +320,27 @@ func closeThroughRunner(h http.Handler, run func(func())) {
 		srv.Close()
 	}
 	run(stop)
+}
+
+// closeThroughCleanupThenRunner registers the callback with Cleanup and then hands it to a runner; a named callback is refused.
+func closeThroughCleanupThenRunner(t *testing.T, h http.Handler, run func(func())) {
+	srv := httptest.NewServer(h)
+	stop := func() {
+		// ruleid: closed-test-server
+		srv.Close()
+	}
+	t.Cleanup(stop)
+	run(stop)
+}
+
+// closeThroughAlias registers the callback with Cleanup and then runs it through a second variable; a named callback is refused.
+func closeThroughAlias(t *testing.T, h http.Handler) {
+	srv := httptest.NewServer(h)
+	stop := func() {
+		// ruleid: closed-test-server
+		srv.Close()
+	}
+	t.Cleanup(stop)
+	again := stop
+	again()
 }
