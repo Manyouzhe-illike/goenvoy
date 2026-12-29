@@ -41,7 +41,8 @@ pre-commit:
 commit-msg:
   commands:
     message-policy:
-      run: sh .config/lefthook/engine.sh forge check-message -repo . {1}
+      # Why: Git passes an absolute path in a linked worktree, and lefthook inserts it unquoted.
+      run: sh .config/lefthook/engine.sh forge check-message -repo . "{1}"
 
 post-commit:
   commands:

@@ -4,7 +4,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-WORK="$(mktemp -d)"
+# Why: the space covers a linked worktree in such a path; an unquoted {1} fails there.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/message hook.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
@@ -27,21 +28,19 @@ write_message() { # $1 file, $2 body line
 write_message "$WORK/good.txt" "$line72"
 write_message "$WORK/wide.txt" "${line72}x"
 
-# engine_installed reports whether engine.sh finds an engine without installing one: its cache or PATH.
-engine_installed() {
-  local cached
-  for cached in "${XDG_CACHE_HOME:-${HOME:-}/.cache}"/praetor/engine/*/{praetorctl,standardsctl}{,.exe}; do
-    [ -x "$cached" ] && return 0
-  done
-  command -v praetorctl >/dev/null 2>&1 || command -v standardsctl >/dev/null 2>&1
-}
-if ! engine_installed; then
-  echo 'skip good, wide: no engine in the hook cache or on PATH; CI runners install none, the lefthook.yml reading above still ran'
+# Why: engine.sh installs a missing engine from the network; this stub refuses instead and leaves a mark.
+mkdir "$WORK/bin"
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$WORK/install-asked" >"$WORK/bin/go"
+chmod +x "$WORK/bin/go"
+export PATH="$WORK/bin:$PATH"
+if ! out="$(cd "$ROOT" && sh .config/lefthook/engine.sh --print-path 2>&1)"; then
+  [ -e "$WORK/install-asked" ] || { echo "FAIL: engine.sh finds no engine: $out" >&2; exit 1; }
+  echo 'skip good, wide: the pinned engine is not in the hook cache, as on CI runners; the lefthook.yml reading above still ran'
   exit 0
 fi
 
-# run_line runs the hook line from the repository root; the message file is one argument, so its path may hold spaces.
-run_line() { (cd "$ROOT" && sh -c "${RUN//\{1\}/\"\$1\"}" sh "$1" 2>&1); }
+# run_line runs the hook line from the repository root and inserts the file path as lefthook does: as plain text.
+run_line() { (cd "$ROOT" && sh -c "${RUN//\{1\}/"$1"}" 2>&1); }
 
 if out="$(run_line "$WORK/good.txt")"; then echo "ok   good: exit 0"; else
   echo "FAIL good: expected exit 0: $out" >&2; exit 1
