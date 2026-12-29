@@ -64,13 +64,71 @@ func TestRunUnacceptedComparisons(t *testing.T) {
 	cases := []runCase{
 		{name: "comparison_in_another_function", tracked: map[string]string{"a_test.go": otherFn}, wantErr: "1 absence-only", wantOut: findingLineIn("a_test.go", 9, "TestOther", "text")},
 		{name: "negated_contains_second_arg", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif !strings.Contains(\"allow\", text) { t.Fatal(\"bad\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
-		{name: "has_prefix_alone", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif !strings.HasPrefix(text, \"pkg: \") { t.Fatal(\"prefix\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
-		{name: "len_greater_than_zero", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif len(text) > 0 { t.Log(\"ok\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
+		{name: "has_prefix_unnegated", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if strings.HasPrefix(text, "pkg: ") { t.Fatal("prefix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
+		{name: "bytes_equal_unnegated", tracked: map[string]string{"a_test.go": funcSource(`	raw := getBytes()
+	if bytes.Equal(raw, want) { t.Fatal("same") }
+	if bytes.Contains(raw, []byte("secret")) { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(10, "raw")},
+		{name: "len_without_failing_body", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if len(text) > 0 { t.Log("ok") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
+		{name: "equality_without_failing_body", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if text == "" { t.Log("empty") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
+		{name: "equality_outside_if", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	_ = text == ""
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(10, "text")},
 	}
 	runCases(t, cases)
 }
 
-// TestRunAcceptedComparisons covers every accepted equality, len and negated Contains form.
+// TestRunVariableIdentity covers variables that share a name but not an identity.
+func TestRunVariableIdentity(t *testing.T) {
+	t.Parallel()
+	cases := []runCase{
+		{name: "sibling_subtests", tracked: map[string]string{"a_test.go": funcSource(`	t.Run("a", func(t *testing.T) {
+		text := get()
+		if text == "" { t.Fatal("empty") }
+		if strings.Contains(text, "secret") { t.Fatal("leak") }
+	})
+	t.Run("b", func(t *testing.T) {
+		text := get()
+		if strings.Contains(text, "secret") { t.Fatal("leak") }
+	})`)}, wantErr: "1 absence-only", wantOut: findingLine(15, "text")},
+		{name: "shadowing_block_checks_inner_only", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	{
+		text := get()
+		if text == "" { t.Fatal("empty") }
+	}
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(13, "text")},
+		{name: "shadowing_block_absence_in_inner", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if text == "" { t.Fatal("empty") }
+	{
+		text := get()
+		if strings.Contains(text, "secret") { t.Fatal("leak") }
+	}`)}, wantErr: "1 absence-only", wantOut: findingLine(12, "text")},
+		{name: "type_switch_clauses", tracked: map[string]string{"a_test.go": funcSource(`	var src any
+	switch text := src.(type) {
+	case string:
+		if text == "" { t.Fatal("empty") }
+	case []byte:
+		if bytes.Contains(text, []byte("secret")) { t.Fatal("leak") }
+	}`)}, wantErr: "1 absence-only", wantOut: findingLine(13, "text")},
+		{name: "unresolved_identifier_still_judged", tracked: map[string]string{"a_test.go": funcSource(`	if strings.Contains(missing, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(8, "missing")},
+		{name: "check_joined_by_and_with_unrelated_operand", tracked: map[string]string{"a_test.go": funcSource(`	seen := count()
+	text := get()
+	if seen == 0 && !strings.Contains(text, "pkg: ") { t.Fatal("prefix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(11, "text")},
+		{name: "unrelated_operand_second", tracked: map[string]string{"a_test.go": funcSource(`	seen := count()
+	text := get()
+	if text == "" && seen == 0 { t.Fatal("empty") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantErr: "1 absence-only", wantOut: findingLine(11, "text")},
+	}
+	runCases(t, cases)
+}
+
+// TestRunAcceptedComparisons covers every accepted equality, len and negated text-check form.
 func TestRunAcceptedComparisons(t *testing.T) {
 	t.Parallel()
 	const pass = "absenceonly: 1 test file(s) without absence-only checks\n"
@@ -80,11 +138,53 @@ func TestRunAcceptedComparisons(t *testing.T) {
 		{name: "not_equal_left", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif text != \"want\" { t.Fatal(\"mismatch\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantOut: pass},
 		{name: "not_equal_right", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif \"want\" != text { t.Fatal(\"mismatch\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantOut: pass},
 		{name: "len_equal", tracked: map[string]string{"a_test.go": funcSource("\traw := getBytes()\n\tif len(raw) == 0 { t.Fatal(\"empty\") }\n\tif strings.Contains(string(raw), \"secret\") { t.Fatal(\"leak\") }")}, wantOut: pass},
-		{name: "len_not_equal", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\t_ = 0 != len(text)\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantOut: pass},
+		{name: "len_not_equal", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif 0 != len(text) { t.Fatal(\"nonempty\") }\n\tif strings.Contains(text, \"secret\") { t.Fatal(\"leak\") }")}, wantOut: pass},
 		{name: "negated_strings_contains", tracked: map[string]string{"a_test.go": funcSource("\ttext := get()\n\tif strings.Contains(text, \"secret\") { t.Error(\"leak\") }\n\tif !strings.Contains(text, \"REDACTED\") { t.Error(\"missing\") }")}, wantOut: pass},
 		{name: "negated_bytes_contains", tracked: map[string]string{"a_test.go": funcSource("\traw := getBytes()\n\tif bytes.Contains(raw, []byte(\"secret\")) { t.Error(\"leak\") }\n\tif !bytes.Contains(raw, []byte(\"REDACTED\")) { t.Error(\"missing\") }")}, wantOut: pass},
 		{name: "negated_strings_contains_string_conv", tracked: map[string]string{"a_test.go": funcSource("\traw := getBytes()\n\tif strings.Contains(string(raw), \"secret\") { t.Fatal(\"leak\") }\n\tif !strings.Contains(string(raw), \"id\") { t.Fatal(\"missing\") }")}, wantOut: pass},
 		{name: "negated_bytes_contains_byte_conv", tracked: map[string]string{"a_test.go": funcSource("\tpayload := get()\n\tif bytes.Contains([]byte(payload), []byte(\"secret\")) { t.Fatal(\"leak\") }\n\tif !bytes.Contains([]byte(payload), []byte(\"ok\")) { t.Fatal(\"missing\") }")}, wantOut: pass},
+		{name: "len_greater_than_zero", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if !(len(text) > 0) { t.Fatal("empty") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "len_less_than_one", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if len(text) < 1 { t.Fatal("empty") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "len_on_right_side", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if 1 > len(text) { t.Fatal("empty") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_has_prefix", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if !strings.HasPrefix(text, "pkg: ") { t.Fatal("prefix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_has_suffix", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if !strings.HasSuffix(text, ".") { t.Fatal("suffix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_equal_fold_right", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if !strings.EqualFold("want", text) { t.Fatal("mismatch") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_bytes_equal_left", tracked: map[string]string{"a_test.go": funcSource(`	raw := getBytes()
+	if !bytes.Equal(raw, want) { t.Fatal("mismatch") }
+	if bytes.Contains(raw, []byte("secret")) { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_bytes_has_prefix_right", tracked: map[string]string{"a_test.go": funcSource(`	raw := getBytes()
+	if !bytes.HasPrefix(want, raw) { t.Fatal("mismatch") }
+	if bytes.Contains(raw, []byte("secret")) { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "negated_slices_equal", tracked: map[string]string{"a_test.go": funcSource(`	raw := getBytes()
+	if !slices.Equal(raw, want) { t.Fatal("mismatch") }
+	if bytes.Contains(raw, []byte("secret")) { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "check_joined_by_or", tracked: map[string]string{"a_test.go": funcSource(`	seen := count()
+	text := get()
+	if seen == 0 || !strings.Contains(text, "pkg: ") { t.Fatal("prefix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "check_joined_by_and_with_related_operand", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	if len(text) > 0 && !strings.HasPrefix(text, "pkg: ") { t.Fatal("prefix") }
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "closure_over_outer_variable", tracked: map[string]string{"a_test.go": funcSource(`	text := get()
+	check := func() {
+		if text == "" { t.Fatal("empty") }
+	}
+	check()
+	if strings.Contains(text, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
+		{name: "unresolved_identifier_matched_by_name", tracked: map[string]string{"a_test.go": funcSource(`	if missing == "" { t.Fatal("empty") }
+	if strings.Contains(missing, "secret") { t.Fatal("leak") }`)}, wantOut: pass},
 	}
 	runCases(t, cases)
 }

@@ -1,6 +1,28 @@
 // Command absenceonly reports tracked Go test functions that check only that a
 // variable does not contain a substring or subslice, without also checking what
 // that variable must hold or that it is not empty.
+//
+// A variable counts as checked when the function has an if statement whose body
+// fails (Error, Errorf, Fatal, Fatalf, Fail or FailNow) and whose condition holds
+// one of these positive checks on it:
+//
+//   - v == x or v != x, where v may be written string(v) or []byte(v);
+//   - any comparison (==, !=, <, <=, >, >=) with len(v) on either side;
+//   - a negated strings.Contains or bytes.Contains with v as first argument;
+//   - a negated strings or bytes HasPrefix, HasSuffix or EqualFold, bytes.Equal
+//     or slices.Equal with v as either argument.
+//
+// Operands joined by || count alone. Operands joined by && count only when every
+// other operand also mentions v, so "seen == 0 && !strings.Contains(v, p)" does
+// not check v. A comparison outside such an if, or in an if whose body only logs,
+// does not count.
+//
+// Variables are told apart by identity, not by name: the file is type-checked
+// with every import left unresolved and type errors ignored, which still
+// resolves local variables. Sibling subtests, shadowing declarations and
+// type-switch clauses each own their variable; a closure using the same
+// variable shares it. An identifier that does not resolve is still judged and is
+// matched by name.
 package main
 
 import (
@@ -10,9 +32,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +57,49 @@ type checker struct {
 	fset     *token.FileSet
 	path     string
 	out      io.Writer
+	info     *types.Info
 	findings int
+}
+
+// varKey identifies a variable by its type-checker object, or by name when the identifier did not resolve.
+type varKey struct {
+	obj  types.Object
+	name string
+}
+
+// failImporter leaves every import unresolved.
+type failImporter struct{}
+
+// Import always fails so that only identifiers declared in the file resolve.
+func (failImporter) Import(string) (*types.Package, error) {
+	return nil, errors.New("imports are not resolved")
+}
+
+// typeInfo type-checks file with unresolved imports and records local identifier objects.
+func typeInfo(fset *token.FileSet, file *ast.File) (*types.Info, error) {
+	info := &types.Info{
+		Defs:      make(map[*ast.Ident]types.Object),
+		Uses:      make(map[*ast.Ident]types.Object),
+		Implicits: make(map[ast.Node]types.Object),
+	}
+	conf := types.Config{Importer: failImporter{}, Error: func(error) {}}
+	_, err := conf.Check(file.Name.Name, fset, []*ast.File{file}, info)
+	// Why: type errors are expected with unresolved imports; the recorded local objects are all that is needed.
+	if _, ok := errors.AsType[types.Error](err); err != nil && !ok {
+		return nil, fmt.Errorf("resolve variables: %w", err)
+	}
+	return info, nil
+}
+
+// key returns the variable identity of id: its object, or its name when unresolved.
+func (c *checker) key(id *ast.Ident) varKey {
+	if obj := c.info.Uses[id]; obj != nil {
+		return varKey{obj: obj}
+	}
+	if obj := c.info.Defs[id]; obj != nil {
+		return varKey{obj: obj}
+	}
+	return varKey{name: id.Name}
 }
 
 // main runs absenceonly and exits 1 on any finding or error.
@@ -114,6 +180,9 @@ func (c *checker) checkFile(root *os.Root) error {
 	if err := boundNodes(file); err != nil {
 		return fmt.Errorf("check %s: %w", c.path, err)
 	}
+	if c.info, err = typeInfo(c.fset, file); err != nil {
+		return fmt.Errorf("check %s: %w", c.path, err)
+	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Body == nil {
@@ -138,19 +207,19 @@ func boundNodes(file *ast.File) error {
 	return nil
 }
 
-// checkFunc reports absence-only checks inside fn whose variable fn never otherwise compares.
+// checkFunc reports absence-only checks inside fn whose variable fn never otherwise checks.
 func (c *checker) checkFunc(fn *ast.FuncDecl) error {
-	compared := comparedVars(fn.Body)
+	compared := c.comparedVars(fn.Body)
 	for node := range ast.Preorder(fn.Body) {
 		stmt, ok := node.(*ast.IfStmt)
 		if !ok {
 			continue
 		}
-		name := containsVar(stmt.Cond)
-		if name == "" || compared[name] || !bodyFails(stmt.Body) {
+		id := containsVar(stmt.Cond)
+		if id == nil || compared[c.key(id)] || !bodyFails(stmt.Body) {
 			continue
 		}
-		if err := c.report(stmt.Pos(), fn.Name.Name, name); err != nil {
+		if err := c.report(stmt.Pos(), fn.Name.Name, id.Name); err != nil {
 			return err
 		}
 	}
@@ -176,100 +245,219 @@ func (c *checker) report(pos token.Pos, fnName, varName string) error {
 	return nil
 }
 
-// comparedVars collects variables compared with == or != or negated !strings.Contains / !bytes.Contains.
-func comparedVars(body *ast.BlockStmt) map[string]bool {
-	compared := make(map[string]bool)
+// comparedVars collects variables with a positive check in the condition of an if whose body fails.
+func (c *checker) comparedVars(body *ast.BlockStmt) map[varKey]bool {
+	compared := make(map[varKey]bool)
 	for node := range ast.Preorder(body) {
-		switch expr := node.(type) {
-		case *ast.BinaryExpr:
-			recordEqualityVars(compared, expr)
-		case *ast.UnaryExpr:
-			if expr.Op == token.NOT {
-				recordVar(compared, containsVar(expr.X))
-			}
+		stmt, ok := node.(*ast.IfStmt)
+		if !ok || !bodyFails(stmt.Body) {
+			continue
+		}
+		for _, id := range c.positiveVars(stmt.Cond) {
+			compared[c.key(id)] = true
 		}
 	}
 	return compared
 }
 
-// recordEqualityVars records variables appearing as operands (or len(v)) of == or !=.
-func recordEqualityVars(compared map[string]bool, expr *ast.BinaryExpr) {
-	if expr.Op != token.EQL && expr.Op != token.NEQ {
-		return
+// positiveVars returns the variables cond checks positively: each || operand counts alone.
+func (c *checker) positiveVars(cond ast.Expr) []*ast.Ident {
+	var found []*ast.Ident
+	for _, leaf := range flatten(cond, token.LOR) {
+		if bin, ok := leaf.(*ast.BinaryExpr); ok && bin.Op == token.LAND {
+			found = append(found, c.conjunctionVars(bin)...)
+			continue
+		}
+		found = append(found, atomVars(leaf)...)
 	}
-	recordVar(compared, operandVar(expr.X))
-	recordVar(compared, operandVar(expr.Y))
+	return found
 }
 
-// recordVar marks name in compared when name is non-empty.
-func recordVar(compared map[string]bool, name string) {
-	if name != "" {
-		compared[name] = true
+// conjunctionVars returns the variables checked in an && chain that every other operand also mentions.
+func (c *checker) conjunctionVars(chain *ast.BinaryExpr) []*ast.Ident {
+	var found []*ast.Ident
+	operands := flatten(chain, token.LAND)
+	for i, operand := range operands {
+		for _, leaf := range flatten(operand, token.LOR) {
+			for _, id := range atomVars(leaf) {
+				if c.othersMention(operands, i, c.key(id)) {
+					found = append(found, id)
+				}
+			}
+		}
 	}
+	return found
 }
 
-// operandVar extracts a variable name from an == or != operand: v, string(v), []byte(v) or len(v).
-func operandVar(expr ast.Expr) string {
+// othersMention reports whether every operand except operands[skip] mentions the variable key.
+func (c *checker) othersMention(operands []ast.Expr, skip int, key varKey) bool {
+	for i, operand := range operands {
+		if i != skip && !c.mentions(operand, key) {
+			return false
+		}
+	}
+	return true
+}
+
+// mentions reports whether expr uses the variable key.
+func (c *checker) mentions(expr ast.Expr, key varKey) bool {
+	for node := range ast.Preorder(expr) {
+		if id, ok := node.(*ast.Ident); ok && c.key(id) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// flatten splits expr at the logical operator op, looking through parentheses, without recursion.
+func flatten(expr ast.Expr, op token.Token) []ast.Expr {
+	var leaves []ast.Expr
+	pending := []ast.Expr{expr}
+	for i := 0; len(pending) > 0 && i < maxNodes; i++ {
+		next := ast.Unparen(pending[len(pending)-1])
+		pending = pending[:len(pending)-1]
+		if bin, ok := next.(*ast.BinaryExpr); ok && bin.Op == op {
+			pending = append(pending, bin.Y, bin.X)
+			continue
+		}
+		leaves = append(leaves, next)
+	}
+	return leaves
+}
+
+// atomVars returns the variables one condition operand checks positively.
+func atomVars(expr ast.Expr) []*ast.Ident {
 	expr = ast.Unparen(expr)
-	if name := targetVar(expr); name != "" {
-		return name
+	if not, ok := expr.(*ast.UnaryExpr); ok && not.Op == token.NOT {
+		inner := ast.Unparen(not.X)
+		if call, ok := inner.(*ast.CallExpr); ok {
+			return negatedCallVars(call)
+		}
+		return comparisonVars(inner)
 	}
-	call, ok := expr.(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
-		return ""
-	}
-	if plainIdent(call.Fun) == "len" {
-		return targetVar(call.Args[0])
-	}
-	return ""
+	return comparisonVars(expr)
 }
 
-// containsVar returns the first-argument variable name of strings.Contains(T, X) or bytes.Contains(T, X).
-func containsVar(expr ast.Expr) string {
+// comparisonVars returns v for v, string(v) or []byte(v) compared with == or !=, and for len(v) compared with any operator.
+func comparisonVars(expr ast.Expr) []*ast.Ident {
+	bin, ok := expr.(*ast.BinaryExpr)
+	comparisons := []token.Token{token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ}
+	if !ok || !slices.Contains(comparisons, bin.Op) {
+		return nil
+	}
+	var found []*ast.Ident
+	for _, operand := range []ast.Expr{bin.X, bin.Y} {
+		if id := lenVar(operand); id != nil {
+			found = append(found, id)
+		}
+		if id := targetVar(operand); id != nil && (bin.Op == token.EQL || bin.Op == token.NEQ) {
+			found = append(found, id)
+		}
+	}
+	return found
+}
+
+// negatedCallVars returns the variables of a negated Contains (first argument) or of a negated two-sided text check (either argument).
+func negatedCallVars(call *ast.CallExpr) []*ast.Ident {
+	pkg, name, ok := pkgCall(call)
+	if !ok {
+		return nil
+	}
+	var found []*ast.Ident
+	if name == "Contains" && (pkg == "strings" || pkg == "bytes") {
+		found = append(found, targetVar(call.Args[0]))
+	}
+	if isTwoSidedCheck(pkg, name) {
+		found = append(found, targetVar(call.Args[0]), targetVar(call.Args[1]))
+	}
+	return slices.DeleteFunc(found, func(id *ast.Ident) bool { return id == nil })
+}
+
+// isTwoSidedCheck reports whether pkg.name compares two texts or slices and returns a boolean match.
+func isTwoSidedCheck(pkg, name string) bool {
+	switch name {
+	case "HasPrefix", "HasSuffix", "EqualFold":
+		return pkg == "strings" || pkg == "bytes"
+	case "Equal":
+		return pkg == "bytes" || pkg == "slices"
+	default:
+		return false
+	}
+}
+
+// pkgCall splits a two-argument call of the form pkg.Name(a, b) into pkg and Name.
+func pkgCall(call *ast.CallExpr) (pkg, name string, ok bool) {
+	if len(call.Args) != 2 || call.Ellipsis.IsValid() {
+		return "", "", false
+	}
+	sel, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !isSel {
+		return "", "", false
+	}
+	id := plainIdent(sel.X)
+	if id == nil {
+		return "", "", false
+	}
+	return id.Name, sel.Sel.Name, true
+}
+
+// lenVar returns v when expr is len(v), len(string(v)) or len([]byte(v)).
+func lenVar(expr ast.Expr) *ast.Ident {
 	call, ok := ast.Unparen(expr).(*ast.CallExpr)
-	if !ok || len(call.Args) != 2 || call.Ellipsis.IsValid() {
-		return ""
+	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() || !isNamed(call.Fun, "len") {
+		return nil
 	}
-	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Contains" {
-		return ""
+	return targetVar(call.Args[0])
+}
+
+// containsVar returns the first-argument variable of strings.Contains(T, X) or bytes.Contains(T, X).
+func containsVar(expr ast.Expr) *ast.Ident {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return nil
 	}
-	pkg := plainIdent(sel.X)
-	if pkg != "strings" && pkg != "bytes" {
-		return ""
+	pkg, name, ok := pkgCall(call)
+	if !ok || name != "Contains" || (pkg != "strings" && pkg != "bytes") {
+		return nil
 	}
 	return targetVar(call.Args[0])
 }
 
 // targetVar returns v when expr is a plain variable v, string(v) or []byte(v).
-func targetVar(expr ast.Expr) string {
+func targetVar(expr ast.Expr) *ast.Ident {
 	expr = ast.Unparen(expr)
-	if name := plainIdent(expr); name != "" {
-		return name
+	if id := plainIdent(expr); id != nil {
+		return id
 	}
 	call, ok := expr.(*ast.CallExpr)
 	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
-		return ""
+		return nil
 	}
-	if plainIdent(call.Fun) == "string" || isByteSliceType(call.Fun) {
+	if isNamed(call.Fun, "string") || isByteSliceType(call.Fun) {
 		return plainIdent(call.Args[0])
 	}
-	return ""
+	return nil
 }
 
 // isByteSliceType reports whether expr is the slice type []byte.
 func isByteSliceType(expr ast.Expr) bool {
 	arr, ok := ast.Unparen(expr).(*ast.ArrayType)
-	return ok && arr.Len == nil && plainIdent(arr.Elt) == "byte"
+	return ok && arr.Len == nil && isNamed(arr.Elt, "byte")
 }
 
-// plainIdent returns the identifier name when expr is a non-blank identifier.
-func plainIdent(expr ast.Expr) string {
-	ident, ok := ast.Unparen(expr).(*ast.Ident)
-	if !ok || ident.Name == "_" {
-		return ""
+// isNamed reports whether expr is the identifier name.
+func isNamed(expr ast.Expr, name string) bool {
+	id := plainIdent(expr)
+	return id != nil && id.Name == name
+}
+
+// plainIdent returns expr when it is a non-blank identifier and nil otherwise.
+func plainIdent(expr ast.Expr) *ast.Ident {
+	id, ok := ast.Unparen(expr).(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return nil
 	}
-	return ident.Name
+	return id
 }
 
 // bodyFails reports whether body executes a call to Error, Errorf, Fatal, Fatalf, Fail or FailNow.
