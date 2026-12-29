@@ -54,8 +54,9 @@ private predicate writesUserName(DataFlow::Node text, DataFlow::Node base, DataF
 
 /** Holds if `text` is written to a part of the URL `base` that the error of Do repeats. */
 private predicate writesUrl(DataFlow::Node text, DataFlow::Node base) {
+  // Why: a RawPath or RawFragment is printed only if it encodes the Path or Fragment, whose write counts
   exists(Field f, string name | f.hasQualifiedName("net/url", "URL", name) |
-    name = ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme"] and
+    name = ["Fragment", "Host", "Opaque", "Path", "RawQuery", "Scheme"] and
     writesText(text, f, base, _)
   )
   or
