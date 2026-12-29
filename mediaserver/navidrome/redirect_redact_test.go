@@ -18,6 +18,9 @@ import (
 // assertNoAuthInText checks one cause for the username, token and salt sent with the request.
 func assertNoAuthInText(t *testing.T, text string, query url.Values, seen int) {
 	t.Helper()
+	if seen == 0 && !strings.Contains(text, "navidrome: ") {
+		t.Fatalf("error chain root lacks module prefix: %q", text)
+	}
 	if strings.Contains(text, "://") {
 		t.Fatalf("error chain leaks a URL at cause %d", seen)
 	}
