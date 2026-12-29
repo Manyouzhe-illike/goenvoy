@@ -16,7 +16,7 @@ func (e *retryError) Error() string { return e.cause.Error() }
 
 // callResult pairs an error with a status text.
 type callResult struct {
-	err    error
+	Err    error
 	status string
 }
 
@@ -45,7 +45,7 @@ func (c *keyClient) resultFieldWritten(ctx context.Context) callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	var res callResult
-	res.err = err
+	res.Err = err
 	return res // $ Alert
 }
 
@@ -53,15 +53,15 @@ func (c *keyClient) resultFieldWritten(ctx context.Context) callResult {
 func (c *keyClient) nestedFieldReturned(ctx context.Context) callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	return callResult{err: &retryError{cause: err}} // $ Alert
+	return callResult{Err: &retryError{cause: err}} // $ Alert
 }
 
 // errorFieldLogged logs the error field of a result struct.
 func (c *keyClient) errorFieldLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := callResult{err: err, status: "x"}
-	log.Print(o.err) // $ Alert
+	o := callResult{Err: err, status: "x"}
+	log.Print(o.Err) // $ Alert
 }
 
 // rawQueryRead builds the request URL from the written RawQuery field.
@@ -100,7 +100,7 @@ func (c *fieldClient) fieldHookLogged(ctx context.Context) {
 func (c *keyClient) statusFieldLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := callResult{err: err, status: "x"}
+	o := callResult{Err: err, status: "x"}
 	log.Print(o.status)
 }
 
@@ -141,7 +141,7 @@ func (c *fieldClient) retryHookChecked(ctx context.Context) bool {
 func (c *keyClient) sliceOfResults(ctx context.Context) []callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	rs := []callResult{{err: err}}
+	rs := []callResult{{Err: err}}
 	return rs // $ Alert
 }
 
@@ -150,7 +150,7 @@ func (c *keyClient) appendedResultLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	var rs []callResult
-	rs = append(rs, callResult{err: err})
+	rs = append(rs, callResult{Err: err})
 	log.Print(rs) // $ Alert
 }
 
@@ -159,7 +159,7 @@ func (c *keyClient) arrayOfResults(ctx context.Context) [2]callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	var rs [2]callResult
-	rs[0] = callResult{err: err}
+	rs[0] = callResult{Err: err}
 	return rs // $ Alert
 }
 
@@ -167,7 +167,7 @@ func (c *keyClient) arrayOfResults(ctx context.Context) [2]callResult {
 func (c *keyClient) mapOfResults(ctx context.Context) map[string]callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	return map[string]callResult{"a": {err: err}} // $ Alert
+	return map[string]callResult{"a": {Err: err}} // $ Alert
 }
 
 // mapOfResultsLogged logs a map after storing a result struct with the Do error.
@@ -175,7 +175,7 @@ func (c *keyClient) mapOfResultsLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	m := map[string]callResult{}
-	m["a"] = callResult{err: err}
+	m["a"] = callResult{Err: err}
 	log.Print(m) // $ Alert
 }
 
@@ -183,7 +183,7 @@ func (c *keyClient) mapOfResultsLogged(ctx context.Context) {
 func (c *keyClient) statusInSliceLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	rs := []callResult{{err: err, status: "x"}}
+	rs := []callResult{{Err: err, status: "x"}}
 	log.Print(rs[0].status)
 }
 
@@ -195,12 +195,20 @@ func (c *keyClient) schemeWritten(ctx context.Context) error {
 	return err // $ Alert
 }
 
-// rawFragmentWritten writes the key to the RawFragment of the request URL.
+// rawFragmentWritten writes the key to the RawFragment of the request URL; the error does not print a RawFragment without a matching Fragment.
 func (c *keyClient) rawFragmentWritten(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
 	req.URL.RawFragment = c.apiKey
 	_, err := c.http.Do(req)
-	return err // $ Alert
+	return err
+}
+
+// rawPathWritten writes the key to the RawPath of the request URL; the error does not print a RawPath without a matching Path.
+func (c *keyClient) rawPathWritten(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base, http.NoBody)
+	req.URL.RawPath = c.apiKey
+	_, err := c.http.Do(req)
+	return err
 }
 
 // channelOfResults returns a channel that holds a struct with the stored Do error.
@@ -208,7 +216,7 @@ func (c *keyClient) channelOfResults(ctx context.Context) chan callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	ch := make(chan callResult, 1)
-	ch <- callResult{err: err}
+	ch <- callResult{Err: err}
 	return ch // $ Alert
 }
 
@@ -217,7 +225,7 @@ func (c *keyClient) channelLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	ch := make(chan callResult, 1)
-	ch <- callResult{err: err}
+	ch <- callResult{Err: err}
 	log.Print(ch)
 }
 
@@ -230,29 +238,29 @@ func logStatus(o callResult) {
 func (c *keyClient) statusLoggedByHelper(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	logStatus(callResult{err: err, status: "x"})
+	logStatus(callResult{Err: err, status: "x"})
 }
 
 // sliceFormatted formats a slice holding a result with the Do error.
 func (c *keyClient) sliceFormatted(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	return fmt.Errorf("x: %v", []callResult{{err: err}}) // $ Alert
+	return fmt.Errorf("x: %v", []callResult{{Err: err}}) // $ Alert
 }
 
 // closureFieldLogged logs the error field of a captured result struct.
 func (c *keyClient) closureFieldLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := callResult{err: err}
-	func() { log.Print(o.err) }() // $ Alert
+	o := callResult{Err: err}
+	func() { log.Print(o.Err) }() // $ Alert
 }
 
 // closureStructLogged logs a captured result struct in a deferred closure.
 func (c *keyClient) closureStructLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := callResult{err: err}
+	o := callResult{Err: err}
 	defer func() { log.Print(o) }() // $ Alert
 }
 
@@ -260,7 +268,7 @@ func (c *keyClient) closureStructLogged(ctx context.Context) {
 func (c *keyClient) closureSliceReturned(ctx context.Context) []callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	rs := []callResult{{err: err}}
+	rs := []callResult{{Err: err}}
 	f := func() []callResult { return rs } // $ Alert
 	return f()                             // $ Alert
 }
@@ -269,7 +277,7 @@ func (c *keyClient) closureSliceReturned(ctx context.Context) []callResult {
 func (c *keyClient) closureMapLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	m := map[string]callResult{"a": {err: err}}
+	m := map[string]callResult{"a": {Err: err}}
 	func() { log.Print(m) }() // $ Alert
 }
 
@@ -277,7 +285,7 @@ func (c *keyClient) closureMapLogged(ctx context.Context) {
 func (c *keyClient) closureArrayLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	rs := [1]callResult{{err: err}}
+	rs := [1]callResult{{Err: err}}
 	func() { log.Print(rs) }() // $ Alert
 }
 
@@ -286,15 +294,15 @@ func (c *keyClient) closureChannelLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
 	ch := make(chan callResult, 1)
-	ch <- callResult{err: err}
-	func() { log.Print((<-ch).err) }() // $ Alert
+	ch <- callResult{Err: err}
+	func() { log.Print((<-ch).Err) }() // $ Alert
 }
 
 // closureStatusLogged logs a sibling field of a captured result struct beside the Do error.
 func (c *keyClient) closureStatusLogged(ctx context.Context) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := callResult{err: err, status: "x"}
+	o := callResult{Err: err, status: "x"}
 	func() { log.Print(o.status) }()
 }
 
@@ -302,9 +310,9 @@ func (c *keyClient) closureStatusLogged(ctx context.Context) {
 func (c *keyClient) pointerNilChecked(ctx context.Context) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := &callResult{err: err}
+	o := &callResult{Err: err}
 	if o != nil {
-		return o.err // $ Alert
+		return o.Err // $ Alert
 	}
 	return nil
 }
@@ -324,7 +332,7 @@ func (c *keyClient) pointerEarlyReturn(ctx context.Context) error {
 func (c *keyClient) sliceNilChecked(ctx context.Context) []callResult {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	rs := []callResult{{err: err}}
+	rs := []callResult{{Err: err}}
 	if rs != nil {
 		return rs // $ Alert
 	}
@@ -335,7 +343,7 @@ func (c *keyClient) sliceNilChecked(ctx context.Context) []callResult {
 func (c *keyClient) statusNilChecked(ctx context.Context) string {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"?key="+c.apiKey, http.NoBody)
 	_, err := c.http.Do(req)
-	o := &callResult{err: err, status: "x"}
+	o := &callResult{Err: err, status: "x"}
 	if o != nil {
 		return o.status
 	}
@@ -423,6 +431,63 @@ func (c *keyClient) userNameInString(ctx context.Context) error {
 func (c *keyClient) passwordInString(ctx context.Context) error {
 	u := url.URL{Scheme: "https", Host: c.base, User: url.UserPassword("u", c.apiKey)}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err
+}
+
+// urlEarlyReturn compares the URL with nil after the key is in its query.
+func (c *keyClient) urlEarlyReturn(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	if u == nil {
+		return nil
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// urlNilChecked sends the URL with the key in its path only when it is not nil.
+func (c *keyClient) urlNilChecked(ctx context.Context) error {
+	u := &url.URL{Scheme: "https", Host: c.base}
+	u.Path = "/bot" + c.apiKey
+	if u != nil {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+		_, err := c.http.Do(req)
+		return err // $ Alert
+	}
+
+	return nil
+}
+
+// urlText returns an empty text for a nil URL.
+func urlText(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+
+	return u.String()
+}
+
+// urlNilCheckedInHelper formats the URL in a helper that compares it with nil.
+func (c *keyClient) urlNilCheckedInHelper(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, urlText(u), http.NoBody)
+	_, err := c.http.Do(req)
+	return err // $ Alert
+}
+
+// hostNilChecked sends only the scheme and the host of a URL that is compared with nil.
+func (c *keyClient) hostNilChecked(ctx context.Context) error {
+	u, _ := url.Parse(c.base)
+	u.RawQuery = "key=" + c.apiKey
+	if u == nil {
+		return nil
+	}
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.Scheme+"://"+u.Host, http.NoBody)
 	_, err := c.http.Do(req)
 	return err
 }

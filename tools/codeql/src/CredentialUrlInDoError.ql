@@ -89,7 +89,10 @@ module CredentialConfig implements DataFlow::StateConfigSig {
     exists(Function f | isRedactor(f) | node = DataFlow::parameterNode(f.getParameter(_)))
     or
     // Why: `nonNilStep` leads past the test to the uses that a non-nil value reaches
-    isNilTest(node) and not isContainer(node)
+    isNilTest(node) and
+    not isContainer(node) and
+    // Why: `nonNilStep` drops the fields of a URL, and one of them holds the credential
+    not node.getType().(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
     or
     // Why: the cause inside the *url.Error of Do holds no URL
     node.(DataFlow::FieldReadNode).getField().hasQualifiedName("net/url", "Error", ["Err", "Op"])
@@ -111,12 +114,13 @@ module CredentialConfig implements DataFlow::StateConfigSig {
       // Why: the operands of fmt.Errorf arrive as one slice, each operand is read as well
       exists(DataFlow::ArgumentNode arg | node = arg.getACorrespondingSyntacticArgument())
       or
-      // Why: these steps drop contents; an interface has no sibling fields, a URL text holds them all
+      // Why: these steps drop contents, and an interface has no sibling fields
       (captureStep(node, _) or nonNilStep(node, _)) and
-      (
-        node.getType().getUnderlyingType() instanceof InterfaceType or
-        node.getType().(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
-      )
+      node.getType().getUnderlyingType() instanceof InterfaceType
+      or
+      // Why: a captured URL loses its fields, but one compared with nil keeps them
+      captureStep(node, _) and
+      node.getType().(PointerType).getBaseType().hasQualifiedName("net/url", "URL")
     ) and
     (
       c.asOneContent() instanceof DataFlow::ArrayContent

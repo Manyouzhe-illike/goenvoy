@@ -75,9 +75,9 @@ private predicate writesUrlParam(DataFlow::ParameterNode p) {
 
 /** Holds if `text` is written at `at` to a part of the URL `base` that the error of Do repeats. */
 private predicate writesUrl(DataFlow::Node text, DataFlow::Node base, IR::Instruction at) {
+  // Why: a RawPath or RawFragment is printed only if it encodes the Path or Fragment, whose write counts
   exists(Field f |
-    f.hasQualifiedName("net/url", "URL",
-      ["Fragment", "Host", "Opaque", "Path", "RawFragment", "RawPath", "RawQuery", "Scheme"]) and
+    f.hasQualifiedName("net/url", "URL", ["Fragment", "Host", "Opaque", "Path", "RawQuery", "Scheme"]) and
     writesText(text, f, base, _) and
     at.(IR::WriteInstruction).writesField(_, f, text.asInstruction())
   )
