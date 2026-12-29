@@ -27,13 +27,21 @@ write_message() { # $1 file, $2 body line
 write_message "$WORK/good.txt" "$line72"
 write_message "$WORK/wide.txt" "${line72}x"
 
-if ! command -v praetorctl >/dev/null 2>&1 && ! command -v standardsctl >/dev/null 2>&1; then
-  echo 'skip good, wide: no engine on PATH; CI runners install none, the lefthook.yml reading above still ran'
+# engine_installed reports whether engine.sh finds an engine without installing one: its cache or PATH.
+engine_installed() {
+  local cached
+  for cached in "${XDG_CACHE_HOME:-${HOME:-}/.cache}"/praetor/engine/*/{praetorctl,standardsctl}{,.exe}; do
+    [ -x "$cached" ] && return 0
+  done
+  command -v praetorctl >/dev/null 2>&1 || command -v standardsctl >/dev/null 2>&1
+}
+if ! engine_installed; then
+  echo 'skip good, wide: no engine in the hook cache or on PATH; CI runners install none, the lefthook.yml reading above still ran'
   exit 0
 fi
 
-# run_line runs the hook line from the repository root with {1} set to a message file.
-run_line() { (cd "$ROOT" && sh -c "${RUN//\{1\}/$1}" 2>&1); }
+# run_line runs the hook line from the repository root; the message file is one argument, so its path may hold spaces.
+run_line() { (cd "$ROOT" && sh -c "${RUN//\{1\}/\"\$1\"}" sh "$1" 2>&1); }
 
 if out="$(run_line "$WORK/good.txt")"; then echo "ok   good: exit 0"; else
   echo "FAIL good: expected exit 0: $out" >&2; exit 1
