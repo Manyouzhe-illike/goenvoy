@@ -15,7 +15,8 @@
 // Operands joined by || count alone. Operands joined by && count only when every
 // other operand also mentions v, so "seen == 0 && !strings.Contains(v, p)" does
 // not check v. A comparison outside such an if, or in an if whose body only logs,
-// does not count.
+// does not count. The order of statements is not followed: a check counts even
+// when v is assigned again before the Contains.
 //
 // Variables are told apart by identity, not by name: the file is type-checked
 // with every import left unresolved and type errors ignored, which still
@@ -167,7 +168,7 @@ func check(root *os.Root, files []string, out io.Writer) error {
 	return nil
 }
 
-// checkFile parses one confined test file and checks each function declaration independently.
+// checkFile parses one confined test file and checks each top-level declaration independently.
 func (c *checker) checkFile(root *os.Root) error {
 	src, err := root.ReadFile(c.path)
 	if err != nil {
@@ -184,11 +185,28 @@ func (c *checker) checkFile(root *os.Root) error {
 		return fmt.Errorf("check %s: %w", c.path, err)
 	}
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
+		if err := c.checkDecl(decl); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkDecl checks a function body, or each value of a package-level declaration, which may hold function literals.
+func (c *checker) checkDecl(decl ast.Decl) error {
+	if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+		return c.checkScope(fn.Name.Name, fn.Body)
+	}
+	gen, ok := decl.(*ast.GenDecl)
+	if !ok {
+		return nil
+	}
+	for _, spec := range gen.Specs {
+		value, ok := spec.(*ast.ValueSpec)
+		if !ok {
 			continue
 		}
-		if err := c.checkFunc(fn); err != nil {
+		if err := c.checkScope(value.Names[0].Name, value); err != nil {
 			return err
 		}
 	}
@@ -207,10 +225,10 @@ func boundNodes(file *ast.File) error {
 	return nil
 }
 
-// checkFunc reports absence-only checks inside fn whose variable fn never otherwise checks.
-func (c *checker) checkFunc(fn *ast.FuncDecl) error {
-	compared := c.comparedVars(fn.Body)
-	for node := range ast.Preorder(fn.Body) {
+// checkScope reports absence-only checks inside scope, declared as name, whose variable scope never otherwise checks.
+func (c *checker) checkScope(name string, scope ast.Node) error {
+	compared := c.comparedVars(scope)
+	for node := range ast.Preorder(scope) {
 		stmt, ok := node.(*ast.IfStmt)
 		if !ok {
 			continue
@@ -219,7 +237,7 @@ func (c *checker) checkFunc(fn *ast.FuncDecl) error {
 		if id == nil || compared[c.key(id)] || !bodyFails(stmt.Body) {
 			continue
 		}
-		if err := c.report(stmt.Pos(), fn.Name.Name, id.Name); err != nil {
+		if err := c.report(stmt.Pos(), name, id.Name); err != nil {
 			return err
 		}
 	}
@@ -246,9 +264,9 @@ func (c *checker) report(pos token.Pos, fnName, varName string) error {
 }
 
 // comparedVars collects variables with a positive check in the condition of an if whose body fails.
-func (c *checker) comparedVars(body *ast.BlockStmt) map[varKey]bool {
+func (c *checker) comparedVars(scope ast.Node) map[varKey]bool {
 	compared := make(map[varKey]bool)
-	for node := range ast.Preorder(body) {
+	for node := range ast.Preorder(scope) {
 		stmt, ok := node.(*ast.IfStmt)
 		if !ok || !bodyFails(stmt.Body) {
 			continue

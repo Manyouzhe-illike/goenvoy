@@ -83,6 +83,31 @@ func TestRunUnacceptedComparisons(t *testing.T) {
 	runCases(t, cases)
 }
 
+// TestRunPackageLevelFunctions covers function literals held in package-level variables.
+func TestRunPackageLevelFunctions(t *testing.T) {
+	t.Parallel()
+	pkg := func(body string) map[string]string {
+		return map[string]string{"a_test.go": "package p\nimport (\n\t\"strings\"\n\t\"testing\"\n)\n" + body + "\n"}
+	}
+	cases := []runCase{
+		{name: "literal_absence_only", tracked: pkg(`var check = func(t *testing.T, text string) {
+	if strings.Contains(text, "secret") { t.Error("leak") }
+}`), wantErr: "1 absence-only", wantOut: findingLineIn("a_test.go", 7, "check", "text")},
+		{name: "literal_in_grouped_table", tracked: pkg(`var (
+	limit = 3
+	checks = []func(*testing.T, string){
+		func(t *testing.T, text string) { if text == "" { t.Error("empty") }; if strings.Contains(text, "secret") { t.Error("leak") } },
+		func(t *testing.T, text string) { if strings.Contains(text, "secret") { t.Error("leak") } },
+	}
+)`), wantErr: "1 absence-only", wantOut: findingLineIn("a_test.go", 10, "checks", "text")},
+		{name: "literal_with_check", tracked: pkg(`var check = func(t *testing.T, text string) {
+	if text == "" { t.Error("empty") }
+	if strings.Contains(text, "secret") { t.Error("leak") }
+}`), wantOut: "absenceonly: 1 test file(s) without absence-only checks\n"},
+	}
+	runCases(t, cases)
+}
+
 // TestRunVariableIdentity covers variables that share a name but not an identity.
 func TestRunVariableIdentity(t *testing.T) {
 	t.Parallel()
