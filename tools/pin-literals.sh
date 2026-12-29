@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check tracked files for copies of the shared pin values.
 set -euo pipefail
+export LC_ALL=C
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "${2:-$REPO_ROOT}" && pwd)"
@@ -14,9 +15,18 @@ failed=0
 
 # scan_file reports each line containing a whole version or digest literal.
 scan_file() {
-  PIN_VALUE="$value" PIN_NAME="$name" PIN_PATH="$file" awk '
-    BEGIN { value = ENVIRON["PIN_VALUE"]; name = ENVIRON["PIN_NAME"]; path = ENVIRON["PIN_PATH"] }
+  PIN_VALUE="$value" PIN_NAME="$name" PIN_PATH="$file" PIN_DIGEST="$digest" TOOL_RE="$tool_re" awk '
+    BEGIN {
+      value = ENVIRON["PIN_VALUE"]
+      name = ENVIRON["PIN_NAME"]
+      path = ENVIRON["PIN_PATH"]
+      digest = ENVIRON["PIN_DIGEST"] == "1"
+      tool_re = ENVIRON["TOOL_RE"]
+      # Why: dedicated version files carry the tool word only in their relative path, and the checkout directory name must not count.
+      if (!digest && tolower(path) ~ tool_re) has_tool = 1
+    }
     {
+      if (!digest && !has_tool && tolower($0) ~ tool_re) has_tool = 1
       line = $0
       offset = 0
       for (i = 0; i <= length($0); i++) {
@@ -29,16 +39,23 @@ scan_file() {
         after = substr($0, start + length(value), 1)
         if (after == "." && substr($0, start + length(value) + 1, 1) !~ /[0-9]/) after = ""
         if (digest || (before !~ /[0-9.]/ && after !~ /[0-9.]/)) {
-          printf "%s:%d: %s literal duplicated outside tools/tool-versions.env\n", path, NR, name
-          found = 1
+          hits[++hit_count] = NR
           break
         }
         offset = start
         line = substr($0, offset + 1)
       }
     }
-    END { if (found) exit 1 }
-  ' digest="$digest" "$ROOT/$file"
+    END {
+      # Why: other products use the same numbers, so a file counts only when its relative path or content holds a word of the tool name.
+      if (hit_count > 0 && (digest || has_tool)) {
+        for (j = 1; j <= hit_count; j++) {
+          printf "%s:%d: %s literal duplicated outside tools/tool-versions.env\n", path, hits[j], name
+        }
+        exit 1
+      }
+    }
+  ' "$ROOT/$file"
 }
 
 mapfile -t pin_lines < "$PIN_FILE"
@@ -58,6 +75,25 @@ for line in "${pin_lines[@]}"; do
   if [ -z "$value" ]; then printf 'empty digest in pin file: %s\n' "$name" >&2; exit 1; fi
   # Why: allow-list of value characters; a quoted value or a trailing comment would be searched as written and miss real copies.
   case "$value" in *[!A-Za-z0-9._-]*) printf 'unsupported pin value for %s: only letters, digits, dot, underscore and hyphen\n' "$name" >&2; exit 1 ;; esac
+  tool_re=""
+  if [ "$digest" -eq 0 ]; then
+    case "$name" in
+      *_VERSION) tool="${name%_VERSION}" ;;
+      *) printf 'version pin %s must end with _VERSION\n' "$name" >&2; exit 1 ;;
+    esac
+    rest="${tool,,}_"
+    while [ -n "$rest" ]; do
+      word="${rest%%_*}"
+      rest="${rest#*_}"
+      if [ -n "$word" ]; then
+        tool_re="${tool_re:+$tool_re|}$word"
+      fi
+    done
+    if [ -z "$tool_re" ]; then
+      printf 'version pin %s must name a tool before _VERSION\n' "$name" >&2
+      exit 1
+    fi
+  fi
   while IFS= read -r -d '' file; do
     case "$file" in CHANGELOG.md|*/CHANGELOG.md) continue ;; esac
     # Why: release-please writes module versions here, so only digest pins are meaningful in the root manifest.
