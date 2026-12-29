@@ -24,6 +24,31 @@ type runCase struct {
 	wantOut   []string
 }
 
+// TestMakeTargets checks make targets that guides name in code.
+func TestMakeTargets(t *testing.T) {
+	t.Parallel()
+	noMake := cleanFiles()
+	delete(noMake, "Makefile")
+	noTargets := withFile("Makefile", "CC := gcc\n.PHONY: build\n")
+	runCases(t, []runCase{
+		{name: "span_undefined", tracked: withDoc("run `make nope` now"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: make target nope is not defined in Makefile; name a target the Makefile defines"}},
+		{name: "fence_undefined", tracked: withDoc("text\n```sh\n$ make build\nmake nope\n```"), wantErr: "1 finding(s)", wantOut: []string{"README.md:4: make target nope is not defined"}},
+		{name: "tilde_fence_undefined", tracked: withDoc("~~~\nGOWORK=off make nope # make other\n~~~"), wantErr: "1 finding(s)", wantOut: []string{"README.md:2: make target nope is not defined"}},
+		{name: "after_fence_is_prose", tracked: withDoc("```\nmake build\n```\nmake nope"), wantOut: []string{"checked"}},
+		{name: "defined_target", tracked: withDoc("`make build` and `cd x && make test`"), wantOut: []string{"checked"}},
+		{name: "prose_make", tracked: withDoc("make the change, then make nope happen"), wantOut: []string{"checked"}},
+		{name: "second_target", tracked: withDoc("`make build nope`"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: make target nope is not defined"}},
+		{name: "chained_command", tracked: withDoc("`make build && make nope`"), wantErr: "1 finding(s)", wantOut: []string{"make target nope is not defined"}},
+		{name: "assignments_options_placeholders", tracked: withDoc("`make -j4 --no-print-directory CC=x -j 2 build <target> $(T) a*b {x} ...`"), wantOut: []string{"checked"}},
+		{name: "other_makefile", tracked: withDoc("`make -C sub nope` and `make nope -f other.mk`"), wantOut: []string{"checked"}},
+		{name: "third_party", tracked: withFile("third_party/x/README.md", "`make nope`\n"), wantOut: []string{"checked"}},
+		{name: "phony_only", tracked: withDoc("`make deploy`"), wantErr: "1 finding(s)", wantOut: []string{"make target deploy is not defined"}},
+		{name: "variable_is_no_target", tracked: withDoc("`make CC`"), wantErr: "1 finding(s)", wantOut: []string{"make target CC is not defined"}},
+		{name: "no_makefile", tracked: noMake, wantErr: "no tracked root Makefile"},
+		{name: "makefile_without_targets", tracked: noTargets, wantErr: "defines no targets"},
+	})
+}
+
 // TestRun checks valid references, bad references, page names, readonly guidance, and refusals.
 func TestRun(t *testing.T) {
 	t.Parallel()
@@ -35,9 +60,9 @@ func TestRun(t *testing.T) {
 		{name: "nested_placeholder", tracked: withDoc("docs/upstream/<category>/<service>.md"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: reference to docs/upstream/<category>/<service>.md"}},
 		{name: "missing_page_name", tracked: withDoc("docs/upstream/nope.md"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: reference to docs/upstream/nope.md"}},
 		{name: "second_bad_token", tracked: withDoc("docs/upstream/foo.md and docs/upstream/arr-bar.md"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: reference to docs/upstream/arr-bar.md"}},
-		{name: "nested_page", tracked: map[string]string{"go.mod": "module x\n", "docs/upstream/a-b/page.md": "page\n", "AGENTS.readonly.md": "guide\n"}, wantErr: "1 finding(s)", wantOut: []string{"docs/upstream/a-b/page.md:1: upstream page is nested"}},
-		{name: "nested_page_reference", tracked: map[string]string{"go.mod": "module x\n", "docs/upstream/a-b/page.md": "page\n", "AGENTS.readonly.md": "guide\n", "README.md": "docs/upstream/a-b/page.md\n"}, wantErr: "2 finding(s)", wantOut: []string{"docs/upstream/a-b/page.md:1: upstream page is nested", "README.md:1: reference to docs/upstream/a-b/page.md"}},
-		{name: "page_without_module", tracked: map[string]string{"docs/upstream/no-module.md": "page\n", "AGENTS.readonly.md": "guide\n"}, wantErr: "1 finding(s)", wantOut: []string{"docs/upstream/no-module.md:1: upstream page has no matching tracked go.mod directory"}},
+		{name: "nested_page", tracked: map[string]string{"Makefile": makefileBody, "go.mod": "module x\n", "docs/upstream/a-b/page.md": "page\n", "AGENTS.readonly.md": "guide\n"}, wantErr: "1 finding(s)", wantOut: []string{"docs/upstream/a-b/page.md:1: upstream page is nested"}},
+		{name: "nested_page_reference", tracked: map[string]string{"Makefile": makefileBody, "go.mod": "module x\n", "docs/upstream/a-b/page.md": "page\n", "AGENTS.readonly.md": "guide\n", "README.md": "docs/upstream/a-b/page.md\n"}, wantErr: "2 finding(s)", wantOut: []string{"docs/upstream/a-b/page.md:1: upstream page is nested", "README.md:1: reference to docs/upstream/a-b/page.md"}},
+		{name: "page_without_module", tracked: map[string]string{"Makefile": makefileBody, "docs/upstream/no-module.md": "page\n", "AGENTS.readonly.md": "guide\n"}, wantErr: "1 finding(s)", wantOut: []string{"docs/upstream/no-module.md:1: upstream page has no matching tracked go.mod directory"}},
 		{name: "https_good_and_bad_page", tracked: withDoc("](https://example.test/docs/upstream/foo.md) and https://example.test/docs/upstream/nope.md", "docs/upstream/foo.md"), wantErr: "1 finding(s)", wantOut: []string{"README.md:1: reference to docs/upstream/nope.md"}},
 		{name: "readonly_without_handoff", tracked: readonlyFiles("- append to `.workingdir/STATE.md` same turn.\n"), wantErr: "1 finding(s)", wantOut: []string{"AGENTS.readonly.md:1: private-state ledger duty lacks a read-only handoff"}},
 		{name: "readonly_with_handoff", tracked: readonlyFiles("- append to `.workingdir/STATE.md` same turn. Read-only session -> report it.\n"), wantOut: []string{", 0 reference(s) checked"}},
@@ -48,7 +73,7 @@ func TestRun(t *testing.T) {
 		{name: "changelog_ignored", tracked: changelogFiles(), wantOut: []string{", 0 reference(s) checked"}},
 		{name: "untracked_ignored", tracked: cleanFiles(), untracked: map[string]string{"untracked.md": "docs/upstream/nope.md\n"}, wantOut: []string{", 0 reference(s) checked"}},
 		{name: "no_pages", tracked: map[string]string{"README.md": "plain\n", "AGENTS.readonly.md": "guide\n"}, wantErr: "no tracked docs/upstream pages"},
-		{name: "no_readonly", tracked: map[string]string{"foo/go.mod": "module x\n", "docs/upstream/foo.md": "page\n"}, wantErr: "1 finding(s)", wantOut: []string{"AGENTS.readonly.md:1: no tracked AGENTS.readonly.md"}},
+		{name: "no_readonly", tracked: map[string]string{"Makefile": makefileBody, "foo/go.mod": "module x\n", "docs/upstream/foo.md": "page\n"}, wantErr: "1 finding(s)", wantOut: []string{"AGENTS.readonly.md:1: no tracked AGENTS.readonly.md"}},
 		{name: "bad_args", args: []string{"-root"}, wantErr: "usage: guiderefs -root DIR"},
 		{name: "not_a_repository", args: []string{"-root", filepath.Join(t.TempDir(), "missing")}, wantErr: "list tracked files in"},
 	})
@@ -663,9 +688,12 @@ func changelogFiles() map[string]string {
 	return files
 }
 
+// makefileBody is the root Makefile of the shared fixture: it defines build and test, and names deploy only in .PHONY.
+const makefileBody = ".PHONY: build test deploy\nCC := gcc\n# comment: not a target\nbuild test: ## help\n\techo ok\n"
+
 // cleanFiles returns a minimal valid tracked tree.
 func cleanFiles() map[string]string {
-	return map[string]string{"foo/go.mod": "module x\n", "docs/upstream/foo.md": "page\n", "AGENTS.readonly.md": "guide\n"}
+	return map[string]string{"Makefile": makefileBody, "foo/go.mod": "module x\n", "docs/upstream/foo.md": "page\n", "AGENTS.readonly.md": "guide\n"}
 }
 
 // withFile returns the clean tree with one more tracked file.

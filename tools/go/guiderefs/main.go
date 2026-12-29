@@ -3,6 +3,10 @@
 // It reads Markdown as plain text and compares every docs/upstream/ name with the tracked pages, wherever the name stands.
 // tools/doc-links.mjs checks where links and HTML attributes lead.
 //
+// The make-target check reads only code in Markdown (inline spans and fenced blocks, skipping third_party/ paths):
+// every target of a `make` command must be a rule target of the root Makefile. A .PHONY line is no definition.
+// Commands with -C or -f address another Makefile and are skipped, as are placeholders and prose.
+//
 // The state-ledger check looks only for the marker "Read-only session ->" with text after it. A reviewer
 // must still check that the text tells a read-only session to return its record instead of writing it.
 package main
@@ -17,6 +21,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -96,17 +101,18 @@ func check(root *os.Root, files []string, out io.Writer) error {
 	if len(scanned) == 0 {
 		return errors.New("no tracked Markdown files to scan")
 	}
-	contents := make(map[string]string, len(scanned))
-	for _, file := range scanned {
-		body, err := readFile(root, file)
-		if err != nil {
-			return err
-		}
-		contents[file] = body
+	contents, err := readFiles(root, scanned)
+	if err != nil {
+		return err
+	}
+	targets, err := makeTargets(root, files)
+	if err != nil {
+		return err
 	}
 	refs := 0
 	for _, file := range scanned {
 		refs += checkReferences(file, contents[file], pages, &findings)
+		checkMakeTargets(file, contents[file], targets, &findings)
 	}
 	checkReadonly(files, contents, &findings)
 	for _, finding := range findings[:min(len(findings), maxReported)] {
@@ -121,6 +127,19 @@ func check(root *os.Root, files []string, out io.Writer) error {
 		return fmt.Errorf("write report: %w", err)
 	}
 	return nil
+}
+
+// readFiles returns the text of every named file by name.
+func readFiles(root *os.Root, files []string) (map[string]string, error) {
+	contents := make(map[string]string, len(files))
+	for _, file := range files {
+		body, err := readFile(root, file)
+		if err != nil {
+			return nil, err
+		}
+		contents[file] = body
+	}
+	return contents, nil
 }
 
 // moduleSlugs returns flattened directory names for tracked go.mod files.
@@ -345,4 +364,188 @@ func hasDirectLedgerPath(line string) bool {
 		}
 	}
 	return false
+}
+
+// makeTargets returns the rule targets of the tracked root Makefile and fails when it is missing or defines none.
+func makeTargets(root *os.Root, files []string) (map[string]bool, error) {
+	if !slices.Contains(files, "Makefile") {
+		return nil, errors.New("no tracked root Makefile")
+	}
+	body, err := readFile(root, "Makefile")
+	if err != nil {
+		return nil, err
+	}
+	targets := ruleTargets(body)
+	if len(targets) == 0 {
+		return nil, errors.New("root Makefile defines no targets")
+	}
+	return targets, nil
+}
+
+// varRule matches the colon of a variable assignment such as := or ::=.
+var varRule = regexp.MustCompile(`^:{1,3}=`)
+
+// ruleTargets returns the names before the first colon of every rule line that starts in column 1.
+func ruleTargets(body string) map[string]bool {
+	targets := make(map[string]bool)
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" || strings.ContainsAny(line[:1], "# \t") {
+			continue
+		}
+		head, rest, found := strings.Cut(line, ":")
+		if !found || strings.Contains(head, "=") || varRule.MatchString(":"+rest) {
+			continue
+		}
+		for _, name := range strings.Fields(head) {
+			// Why: .PHONY declares names; it does not define a rule.
+			if name != ".PHONY" {
+				targets[name] = true
+			}
+		}
+	}
+	return targets
+}
+
+// checkMakeTargets reports every make target named in code of one Markdown file that the Makefile does not define.
+func checkMakeTargets(file, body string, targets map[string]bool, findings *[]finding) {
+	if slices.Contains(strings.Split(file, "/"), "third_party") {
+		return
+	}
+	fence := ""
+	for lineNo, line := range strings.Split(body, "\n") {
+		var codes []string
+		fence, codes = codeParts(line, fence)
+		for _, code := range codes {
+			for _, name := range commandTargets(code) {
+				if !targets[name] {
+					*findings = append(*findings, finding{file: file, line: lineNo + 1, what: fmt.Sprintf("make target %.200s is not defined in Makefile", name), fix: "name a target the Makefile defines"})
+				}
+			}
+		}
+	}
+}
+
+// fenceLine matches a line that opens or closes a fenced block and captures the fence.
+var fenceLine = regexp.MustCompile("^\\s*(`{3,}|~{3,})")
+
+// codeParts returns the fence state after line and the code texts the line holds: the whole line inside a fence, else its inline spans.
+func codeParts(line, fence string) (string, []string) {
+	m := fenceLine.FindStringSubmatch(line)
+	if fence == "" {
+		if m != nil {
+			return m[1], nil
+		}
+		return "", inlineSpans(line)
+	}
+	closes := m != nil && m[1][0] == fence[0] && len(m[1]) >= len(fence) && strings.TrimSpace(line[len(m[0]):]) == ""
+	if closes {
+		return "", nil
+	}
+	return fence, []string{line}
+}
+
+// inlineSpans returns the texts between matching backtick runs of one line.
+func inlineSpans(line string) []string {
+	var spans []string
+	rest := line
+	for range len(line) {
+		start := strings.IndexByte(rest, '`')
+		if start < 0 {
+			break
+		}
+		size := len(rest[start:]) - len(strings.TrimLeft(rest[start:], "`"))
+		rest = rest[start+size:]
+		end := indexRun(rest, size)
+		if end < 0 {
+			break
+		}
+		spans = append(spans, rest[:end])
+		rest = rest[end+size:]
+	}
+	return spans
+}
+
+// indexRun returns the index of the first run of exactly size backticks in text, or -1.
+func indexRun(text string, size int) int {
+	for i := 0; i < len(text); {
+		if text[i] != '`' {
+			i++
+			continue
+		}
+		run := len(text[i:]) - len(strings.TrimLeft(text[i:], "`"))
+		if run == size {
+			return i
+		}
+		i += run
+	}
+	return -1
+}
+
+// shellSplit matches the operators that end one shell command and start the next, and a "$ " prompt.
+var shellSplit = regexp.MustCompile(`&&|\|\||;|\||\$ `)
+
+// shellComment matches a comment up to the end of the text.
+var shellComment = regexp.MustCompile(`(^|\s)#.*$`)
+
+// assignment matches a NAME=value word.
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// targetWord matches a word that can name a Makefile target.
+var targetWord = regexp.MustCompile(`^[A-Za-z0-9_./%+-]+$`)
+
+// redirect matches the start of a shell redirection, which ends the target words.
+var redirect = regexp.MustCompile(`^(\d*>|<[^>]*$)`)
+
+// commandTargets returns the target words of every make command in one code text.
+func commandTargets(code string) []string {
+	segments := shellSplit.Split(shellComment.ReplaceAllString(code, ""), -1)
+	names := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		names = append(names, segmentTargets(strings.Fields(segment))...)
+	}
+	return names
+}
+
+// segmentTargets returns the target words of one command, or nil when it is no make command or addresses another Makefile.
+func segmentTargets(words []string) []string {
+	words = makeArguments(words)
+	if slices.ContainsFunc(words, isOtherMakefile) {
+		return nil
+	}
+	names := make([]string, 0, len(words))
+	for i, word := range words {
+		if skippedWord(word) || (i > 0 && words[i-1] == "-j" && strings.Trim(word, "0123456789") == "") {
+			continue
+		}
+		names = append(names, word)
+	}
+	return names
+}
+
+// makeArguments returns the words after make up to a redirection, or nil when the command after its assignments is not make.
+func makeArguments(words []string) []string {
+	start := slices.IndexFunc(words, func(word string) bool { return !assignment.MatchString(word) })
+	if start < 0 || words[start] != "make" {
+		return nil
+	}
+	words = words[start+1:]
+	if end := slices.IndexFunc(words, redirect.MatchString); end >= 0 {
+		return words[:end]
+	}
+	return words
+}
+
+// isOtherMakefile reports whether a make option selects another directory or Makefile.
+func isOtherMakefile(word string) bool {
+	for _, option := range []string{"-C", "-f", "--directory", "--file", "--makefile"} {
+		if strings.HasPrefix(word, option) {
+			return true
+		}
+	}
+	return false
+}
+
+// skippedWord reports whether a word after make is an option, a variable assignment, a placeholder or no target name.
+func skippedWord(word string) bool {
+	return strings.HasPrefix(word, "-") || assignment.MatchString(word) || strings.ContainsAny(word, "<>$*{") || strings.Contains(word, "...") || !targetWord.MatchString(word)
 }
