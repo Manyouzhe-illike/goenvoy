@@ -107,5 +107,5 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("kavita: %s", e.Status)
+	return fmt.Sprintf("kavita: %s", statusText(e.StatusCode))
 }

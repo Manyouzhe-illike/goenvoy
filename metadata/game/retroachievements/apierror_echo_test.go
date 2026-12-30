@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golusoris/goenvoy/metadata/game/retroachievements"
 )
@@ -26,7 +27,9 @@ func TestAPIErrorDoesNotEchoRequestQuery(t *testing.T) {
 		}
 	})
 
-	_, err := c.GetGame(context.Background(), 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := c.GetGame(ctx, 1)
 	if err == nil {
 		t.Fatal("expected error")
 	}

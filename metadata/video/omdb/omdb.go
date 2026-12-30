@@ -47,12 +47,11 @@ type errorResponse struct {
 type APIError struct {
 	StatusCode int
 	Message    string
-	// RawBody holds the raw response body of a non-2xx response. It is omitted from Error text.
-	RawBody string
 }
 
+// Error returns the parsed OMDb error message for API-level errors, or the trusted HTTP status for non-2xx responses.
 func (e *APIError) Error() string {
-	if e.Message != "" {
+	if e.StatusCode >= 200 && e.StatusCode < 300 && e.Message != "" {
 		return "omdb: " + e.Message
 	}
 	return "omdb: HTTP " + strconv.Itoa(e.StatusCode)
@@ -75,7 +74,7 @@ func (c *Client) get(ctx context.Context, params url.Values, dst any) error {
 	}
 
 	if status < 200 || status >= 300 {
-		return &APIError{StatusCode: status, RawBody: string(body)}
+		return &APIError{StatusCode: status, Message: string(body)}
 	}
 
 	var errResp errorResponse

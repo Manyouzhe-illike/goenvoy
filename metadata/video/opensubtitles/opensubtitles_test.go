@@ -279,7 +279,7 @@ func TestAPIError(t *testing.T) {
 func TestAPIErrorString(t *testing.T) {
 	t.Parallel()
 
-	apiErr := &APIError{Status: "429", Body: "rate limited"}
+	apiErr := &APIError{StatusCode: http.StatusTooManyRequests, Status: "429", Body: "rate limited"}
 	if got := apiErr.Error(); got != "opensubtitles: 429" {
 		t.Fatalf("Error() = %q", got)
 	}

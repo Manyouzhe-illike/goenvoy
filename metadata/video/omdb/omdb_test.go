@@ -383,8 +383,8 @@ func TestHTTPError(t *testing.T) {
 		t.Fatalf("got status %d", apiErr.StatusCode)
 	}
 	body := <-echoed
-	if apiErr.RawBody != body {
-		t.Errorf("RawBody = %q, want echoed response %q", apiErr.RawBody, body)
+	if apiErr.Message != body {
+		t.Errorf("Message = %q, want echoed response %q", apiErr.Message, body)
 	}
 	text := apiErr.Error()
 	if want := "omdb: HTTP 401"; text != want {

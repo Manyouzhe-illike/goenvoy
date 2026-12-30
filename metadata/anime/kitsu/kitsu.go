@@ -114,7 +114,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &APIError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(body)}
+		return nil, &APIError{StatusCode: resp.StatusCode, Status: statusText(resp.StatusCode), Body: string(body)}
 	}
 
 	return body, nil
@@ -307,7 +307,7 @@ func (c *Client) tokenRequest(ctx context.Context, data url.Values) (*Token, err
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &APIError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(body)}
+		return nil, &APIError{StatusCode: resp.StatusCode, Status: statusText(resp.StatusCode), Body: string(body)}
 	}
 
 	var token Token
@@ -319,4 +319,12 @@ func (c *Client) tokenRequest(ctx context.Context, data url.Values) (*Token, err
 		cb(token)
 	}
 	return &token, nil
+}
+
+// statusText returns the canonical HTTP status line without the server reason phrase.
+func statusText(code int) string {
+	if text := http.StatusText(code); text != "" {
+		return fmt.Sprintf("%d %s", code, text)
+	}
+	return fmt.Sprintf("%d", code)
 }

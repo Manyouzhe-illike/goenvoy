@@ -246,7 +246,7 @@ func TestAPIError(t *testing.T) {
 func TestAPIErrorString(t *testing.T) {
 	t.Parallel()
 
-	apiErr := &screenscraper.APIError{Status: "403 Forbidden", Body: "API closed"}
+	apiErr := &screenscraper.APIError{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Body: "API closed"}
 	if err := apiErr.Error(); err != "screenscraper: 403 Forbidden" {
 		t.Fatalf("Error() = %q", err)
 	}
