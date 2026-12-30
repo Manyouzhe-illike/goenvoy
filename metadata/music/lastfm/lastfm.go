@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("lastfm: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("lastfm: %s", e.Status)
 }
 
 // Error represents an error returned by the Last.fm API.

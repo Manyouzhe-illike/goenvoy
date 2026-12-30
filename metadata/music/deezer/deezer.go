@@ -45,7 +45,7 @@ func (e *APIError) Error() string {
 	if e.Message != "" {
 		return fmt.Sprintf("deezer: %s: %s (code %d)", e.Type, e.Message, e.Code)
 	}
-	return fmt.Sprintf("deezer: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("deezer: %s", e.Status)
 }
 
 // New creates a Deezer [Client].

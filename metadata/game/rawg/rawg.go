@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("rawg: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("rawg: %s", e.Status)
 }
 
 // New creates a RAWG [Client] with the given API key.

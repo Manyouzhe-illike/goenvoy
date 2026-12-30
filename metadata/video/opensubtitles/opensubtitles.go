@@ -31,7 +31,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("opensubtitles: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("opensubtitles: %s", e.Status)
 }
 
 // New creates a new OpenSubtitles client.

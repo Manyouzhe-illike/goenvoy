@@ -38,7 +38,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("audiodb: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("audiodb: %s", e.Status)
 }
 
 // New creates a TheAudioDB [Client] with the given API key.

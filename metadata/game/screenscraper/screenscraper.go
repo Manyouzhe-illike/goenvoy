@@ -42,7 +42,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("screenscraper: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("screenscraper: %s", e.Status)
 }
 
 // Option configures the Screenscraper [Client]. It unifies the embedded

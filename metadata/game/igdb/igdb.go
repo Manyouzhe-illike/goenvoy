@@ -31,7 +31,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("igdb: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("igdb: %s", e.Status)
 }
 
 // New creates an IGDB [Client] with the given Twitch client ID and access token.

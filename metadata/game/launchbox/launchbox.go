@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("launchbox: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("launchbox: %s", e.Status)
 }
 
 // New creates a LaunchBox [Client].

@@ -30,7 +30,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("steamgriddb: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("steamgriddb: %s", e.Status)
 }
 
 // New creates a SteamGridDB [Client] with the given API key.

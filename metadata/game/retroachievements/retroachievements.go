@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("retroachievements: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("retroachievements: %s", e.Status)
 }
 
 // New creates a RetroAchievements [Client] with the given web API key.

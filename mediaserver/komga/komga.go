@@ -48,7 +48,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("komga: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("komga: %s", e.Status)
 }
 
 // New creates a new Komga client.

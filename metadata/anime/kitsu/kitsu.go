@@ -59,10 +59,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	if e.Body != "" {
-		return "kitsu: HTTP " + strconv.Itoa(e.StatusCode) + ": " + e.Body
-	}
-	return "kitsu: HTTP " + e.Status
+	return "kitsu: HTTP " + strconv.Itoa(e.StatusCode)
 }
 
 // jsonAPIResource is the JSON:API single-resource envelope.

@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("mobygames: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("mobygames: %s", e.Status)
 }
 
 // New creates a MobyGames [Client] with the given API key.

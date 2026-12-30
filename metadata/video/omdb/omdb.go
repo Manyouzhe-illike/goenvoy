@@ -47,6 +47,8 @@ type errorResponse struct {
 type APIError struct {
 	StatusCode int
 	Message    string
+	// RawBody holds the raw response body of a non-2xx response. It is omitted from Error text.
+	RawBody string
 }
 
 func (e *APIError) Error() string {
@@ -73,7 +75,7 @@ func (c *Client) get(ctx context.Context, params url.Values, dst any) error {
 	}
 
 	if status < 200 || status >= 300 {
-		return &APIError{StatusCode: status, Message: string(body)}
+		return &APIError{StatusCode: status, RawBody: string(body)}
 	}
 
 	var errResp errorResponse

@@ -40,7 +40,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("spotify: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("spotify: %s", e.Status)
 }
 
 // New creates a Spotify [Client] with the given OAuth2 access token.

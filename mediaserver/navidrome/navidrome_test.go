@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -447,8 +450,60 @@ func TestAPIError(t *testing.T) {
 	if apiErr.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("unexpected status code: %d", apiErr.StatusCode)
 	}
-	if got := apiErr.Error(); got != "navidrome: 503 Service Unavailable: service unavailable\n" {
-		t.Fatalf("Error() = %q, want navidrome service unavailable message", got)
+	if got := apiErr.Error(); got != "navidrome: 503 Service Unavailable" {
+		t.Fatalf("Error() = %q, want status without response body", got)
+	}
+	if apiErr.Body != "service unavailable\n" {
+		t.Fatalf("Body = %q, want raw response body", apiErr.Body)
+	}
+}
+
+// TestAPIErrorDoesNotEchoRequestQuery checks a 401 echoing the request URL does not leak credentials in Error().
+func TestAPIErrorDoesNotEchoRequestQuery(t *testing.T) {
+	t.Parallel()
+
+	echoed := make(chan string, 1)
+	c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		body := "401 Unauthorized for " + r.URL.RequestURI()
+		echoed <- body
+		w.WriteHeader(http.StatusUnauthorized)
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Errorf("write echo: %v", err)
+		}
+	})
+
+	err := c.Ping(context.Background())
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %T", err)
+	}
+	body := <-echoed
+	if apiErr.Body != body {
+		t.Errorf("Body = %q, want echoed response %q", apiErr.Body, body)
+	}
+	text := apiErr.Error()
+	if want := "navidrome: 401 Unauthorized"; text != want {
+		t.Errorf("Error() = %q, want %q", text, want)
+	}
+	_, rawQuery, ok := strings.Cut(body, "?")
+	if !ok {
+		t.Fatalf("echoed response lacks request query: %q", body)
+	}
+	query, parseErr := url.ParseQuery(rawQuery)
+	if parseErr != nil {
+		t.Fatalf("parse echoed query: %v", parseErr)
+	}
+	for _, name := range []string{"u", "t", "s"} {
+		value := query.Get(name)
+		if value == "" {
+			t.Fatalf("request missing authentication parameter %s", name)
+		}
+		if strings.Contains(text, value) {
+			t.Errorf("Error() = %q leaks authentication parameter %s", text, name)
+		}
 	}
 }
 

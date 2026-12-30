@@ -29,7 +29,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("hasheous: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("hasheous: %s", e.Status)
 }
 
 // New creates a Hasheous [Client]. No authentication is required for lookups.

@@ -46,7 +46,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("steam: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("steam: %s", e.Status)
 }
 
 // New creates a Steam API [Client].

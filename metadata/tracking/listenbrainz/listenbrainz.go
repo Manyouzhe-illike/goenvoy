@@ -30,7 +30,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("listenbrainz: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("listenbrainz: %s", e.Status)
 }
 
 // ErrCloseBody indicates that the HTTP request reached the server and the response

@@ -39,7 +39,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("googlebooks: %s: %s", e.Status, e.Body)
+	return fmt.Sprintf("googlebooks: %s", e.Status)
 }
 
 // New creates a Google Books [Client] with the given API key.
